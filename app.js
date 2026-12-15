@@ -107,7 +107,7 @@ const DEF_TASKS=()=>[
   {id:"t2",name:"お手伝い",stars:1,late:1,freq:"any",mode:"none",days:ALLDAYS.slice()},
   {id:"t3",name:"習い事",stars:1,late:1,freq:"any",mode:"none",days:ALLDAYS.slice()},
   {id:"t4",name:"ねる",stars:2,late:1,freq:"daily",mode:"at",by:"21:00",days:ALLDAYS.slice()}];
-const newKid=()=>({run:{},skip:{},stars:0,lose:0,prizes:[],acts:[],tasks:DEF_TASKS(),weak:[],best:{},seen:{},days:{},free:{},bonusLog:{},
+const newKid=()=>({pet:{on:false,type:"",name:"",exp:0,food:0,hearts:5,lastAct:"",acc:{},seenLv:0,decayFor:"",decayN:0},run:{},skip:{},stars:0,lose:0,prizes:[],acts:[],tasks:DEF_TASKS(),weak:[],best:{},seen:{},days:{},free:{},bonusLog:{},
   opt:{mode:"pick",furi:true,shuf:true},
   cfg:{ver:2,start:"16:00",cost:5,p:[10,20,40],m:[30,15,5],shop:[[3,5],[8,15],[15,30]],st:{daily:2,bonus:1},ms:[[2,1],[4,1]],yen:1,pass:70,bonusMin:9,writeOK:false}});
 function fixKid(d){d=d||{};const n=newKid();
@@ -118,6 +118,7 @@ function fixKid(d){d=d||{};const n=newKid();
   for(const k in n)if(d[k]==null)d[k]=n[k];
   d.cfg=Object.assign(n.cfg,d.cfg);d.cfg.st=Object.assign(newKid().cfg.st,d.cfg.st);d.opt=Object.assign(newKid().opt,d.opt);
   d.tasks.forEach(t=>{if(!t.mode)t.mode=t.by?"at":"none";if(t.late==null)t.late=1;if(!Array.isArray(t.days))t.days=ALLDAYS.slice();if(t.dur==null)t.dur=20});
+  d.pet=Object.assign(newKid().pet,d.pet||{});d.pet.acc=d.pet.acc||{};
   return d}
 const A=()=>{if(!docs.app)docs.app={rev:0,obj:{}};const a=docs.app.obj;a.profiles=a.profiles||[];a.status=a.status||{};a.pin=a.pin||"";return a};
 const kidDoc=id=>{const k="p:"+id;if(!docs[k])docs[k]={rev:0,obj:newKid()};docs[k].obj=fixKid(docs[k].obj);return docs[k].obj};
@@ -131,7 +132,7 @@ function useProfile(id){P=A().profiles.find(p=>p.id===id)||null;D=P?kidDoc(P.id)
   document.documentElement.style.setProperty("--or",P?P.color:"#ee6a1c");
   $("ttl").textContent=P?P.name+"のごほうび":"ごほうびアプリ";$("who").hidden=!P;}
 function logRow(kind,text,stars,name,d){return {at:Date.now(),name:name||(P&&P.name)||"",kind,text,stars,left:(d||D)?(d||D).stars:""}}
-function addStars(n,kind,text,d,name){d=d||D;d.stars=Math.max(0,(d.stars||0)+n);return logRow(kind,text,n,name,d)}
+function addStars(n,kind,text,d,name){d=d||D;d.stars=Math.max(0,(d.stars||0)+n);if(n>0)petGain(d,n);return logRow(kind,text,n,name,d)}
 function give(min,rank,note,d){(d||D).prizes.unshift({id:Date.now()+Math.random(),rank,min,at:Date.now(),used:null,uses:[],note:note||""})}
 const spent=p=>(p.uses||[]).reduce((s,u)=>s+u.min,0)+(p.used&&!(p.uses&&p.uses.length)?p.min:0);
 const left=p=>p.rank>0?Math.max(0,p.min-spent(p)):0;
@@ -144,7 +145,7 @@ function refreshView(){
   if(!local.code)return;
   if(P&&!A().profiles.some(p=>p.id===P.id))useProfile(null);
   if(P)D=kidDoc(P.id);
-  if(view==="who")who();else if(view==="home")home();else if(view==="study")study();else if(view==="mine")mine();else if(view==="parent")parent(parent.sel);
+  if(view==="who")who();else if(view==="home")home();else if(view==="study")study();else if(view==="mine")mine();else if(view==="pet")pet();else if(view==="parent")parent(parent.sel);
 }
 
 /* ---------- はじめての接続 ---------- */
@@ -232,6 +233,60 @@ function plan(d,date){d=d||D;date=date||new Date();const k=dkey(date),dow=date.g
     if(!off&&!sk){if(t.mode==="dur"){end=cur+(+t.dur||0);cur=end}else if(t.mode==="at"&&t.by){end=toMin(t.by);cur=Math.max(st,end)}}
     return {t,off,sk,end}})}
 const doneToday=t=>D.acts.filter(x=>x.task===t.id&&x.st!=="no"&&dkey(new Date(x.at))===dkey());
+/* ---------- なかま育成 ---------- */
+const dayDiff=(a,b)=>Math.round((new Date(b+"T00:00:00")-new Date(a+"T00:00:00"))/86400000);
+function petGain(d,n){const p=d.pet;if(!p||!p.on||!p.type)return;const t=dkey();
+  if(p.lastAct!==t){p.hearts=Math.min(5,(p.hearts??5)+1);p.lastAct=t;p.decayFor=t;p.decayN=0}
+  p.exp+=n*10;p.food+=n;}
+function petDaily(){const p=D.pet;if(!p||!p.on||!p.type||!p.lastAct)return false;
+  const target=Math.max(0,dayDiff(p.lastAct,dkey())-1),done=p.decayFor===p.lastAct?p.decayN:0,delta=target-done;
+  if(delta>0){p.hearts=Math.max(0,(p.hearts??5)-delta);p.decayFor=p.lastAct;p.decayN=target;return true}return false}
+function petLevelUp(){const p=D.pet;if(!p||!p.on||!p.type)return;const i=PET.info(p.exp);
+  if(i.lv>(p.seenLv||0)){const old=PET.info(0);const prevStage=p.seenStage??0;p.seenLv=i.lv;p.seenStage=i.stage;save();
+    toast(i.stage>prevStage?`${p.name}が「${PET.STAGES[i.stage]}」になった！`:`${p.name}がレベル${i.lv}になった！`)}}
+const PETMSG=["きょうもがんばったね！","いっしょにいるとたのしいな","つぎはなにする？","すごい！ちょうしいいね","ごはんおいしい！","レベルアップまであとすこし！"];
+const PETSAD=["さみしかったよ…","きょうはいっしょにがんばろう？","ごはん、ほしいな…"];
+function petCard(){const p=D.pet;if(!p||!p.on)return "";
+  if(!p.type)return `<section class="petcard"><div class="pfig">${PET.preview("dragon").replace('class="petsvg"','class="petsvg"')}</div><div><b>なかまをえらぼう！</b><span class="note" style="margin:0">がんばると育つ、自分だけのなかま</span><button class="btn main" id="pet">えらぶ</button></div></section>`;
+  const i=PET.info(p.exp);
+  return `<section class="petcard"><div class="pfig">${PET.svg(p,{bob:false})}</div><div><b>${esc(p.name)}</b><span class="note" style="margin:0">${i.stage?`レベル${i.lv}・${PET.STAGES[i.stage]}`:"たまご"}　${hearts(p.hearts)}</span><span class="note" style="margin:0">ごはん ${p.food}こ</span><button class="btn main" id="pet">会いにいく</button></div></section>`}
+const hearts=n=>`<span class="hearts">${[0,1,2,3,4].map(k=>`<i class="${k<(n??5)?"on":""}"></i>`).join("")}</span>`;
+function pet(){
+  view="pet";S=null;document.body.classList.remove("quiz");const p=D.pet;
+  if(!p.type){let pick="dragon";
+    app.innerHTML=`<div class="top"><button class="back" id="back">← もどる</button></div>
+    <h2 style="margin-top:6px">なかまをえらぼう</h2><p class="note" style="margin-top:0">やくそくや勉強をがんばると、ごはんとけいけん値がもらえて、たまごから育っていくよ。えらべるのは1回だけ！</p>
+    <div class="petpick">${Object.entries(PET.TYPES).map(([k,t])=>`<button data-pt="${k}" aria-pressed="${k===pick}">${PET.preview(k)}<b>${t.name}</b></button>`).join("")}</div>
+    <form class="form" id="pf" style="margin-top:12px"><label>名前をつけてね<input type="text" id="pn" maxlength="10" placeholder="例：ドラちゃん" autocomplete="off"></label><span class="err" id="pe"></span><button class="btn main">この子にする</button></form>`;
+    $("back").onclick=home;
+    app.querySelectorAll("[data-pt]").forEach(b=>b.onclick=()=>{pick=b.dataset.pt;app.querySelectorAll("[data-pt]").forEach(x=>x.setAttribute("aria-pressed",x===b))});
+    $("pf").onsubmit=e=>{e.preventDefault();const nm=$("pn").value.trim();if(!nm){$("pe").textContent="名前を入れてね";return}
+      Object.assign(p,{type:pick,name:nm,exp:0,food:0,hearts:5,lastAct:dkey(),decayFor:dkey(),decayN:0,acc:{},seenLv:0,seenStage:0,born:Date.now()});
+      commit([myKey()],[logRow("なかま",`${PET.TYPES[pick].name}の「${nm}」をえらんだ`,0)]);pet()};
+    window.scrollTo(0,0);return;}
+  if(petDaily())save();
+  const i=PET.info(p.exp),sad=p.hearts<=2&&i.stage>0;
+  app.innerHTML=`<div class="top"><button class="back" id="back">← もどる</button></div>
+  <div class="petroom">
+    <div class="bubble" id="bub">${esc(i.stage===0?"…（たまごがゆれている）":sad?PETSAD[0]:PETMSG[Math.floor(Math.random()*PETMSG.length)])}</div>
+    <div class="pbig" id="pbig">${PET.svg(p)}</div>
+    <h2 style="margin:4px 0 0">${esc(p.name)} <span class="note" style="font-size:15px">${PET.TYPES[p.type].name}</span></h2>
+    <div class="note" style="margin:2px 0 8px;font-weight:700">${i.stage?`レベル${i.lv}・${PET.STAGES[i.stage]}`:"たまご（もうすぐ生まれる？）"}</div>
+    <div class="rw"><div class="rwbar"><i style="width:${i.cur/i.need*100}%"></i></div><span>${i.stage?"つぎのレベルまで":"生まれるまで"} あと${i.need-i.cur}</span></div>
+    <div class="pstat"><span>げんき ${hearts(p.hearts)}</span><span>ごはん <b>${p.food}</b>こ</span></div>
+    <div class="acts"><button class="btn y" id="feed1" ${p.food?"":"disabled"}>ごはんをあげる</button><button class="btn" id="feed5" ${p.food>=5?"":"disabled"}>5こまとめて</button></div>
+    <p class="note">★をもらうと、同じ数だけごはんがもらえて、けいけん値もたまるよ（★はへらないよ）。ごはんをあげると、げんきとけいけん値がふえるよ。なにもしない日がつづくと、げんきがへってさみしそうになっちゃう。</p>
+    ${i.stage?`<h3>きせかえ</h3><div class="accs">${PET.ACC.map(a=>i.lv>=a.lv?`<label><input type="checkbox" data-acc="${a.id}" ${p.acc[a.id]?"checked":""}>${a.name}</label>`:`<span class="lockacc">${a.name}（レベル${a.lv}で）</span>`).join("")}</div>`:""}
+  </div>`;
+  $("back").onclick=home;
+  const feed=n=>{n=Math.min(n,p.food);if(!n)return;p.food-=n;p.exp+=n*5;p.hearts=Math.min(5,(p.hearts??5)+n);
+    if(p.lastAct!==dkey()){p.lastAct=dkey();p.decayFor=dkey();p.decayN=0}
+    commit([myKey()],[logRow("なかま",`${p.name}にごはん${n}こ`,0)]);pet();petLevelUp();const b=$("pbig");if(b){b.classList.remove("yum");void b.offsetWidth;b.classList.add("yum")}$("bub").textContent="おいしい！ありがとう！"};
+  $("feed1").onclick=()=>feed(1);$("feed5").onclick=()=>feed(5);
+  $("pbig").onclick=()=>{const b=$("pbig");b.classList.remove("yum");void b.offsetWidth;b.classList.add("yum");$("bub").textContent=i.stage===0?"…ゆらゆら":(p.hearts<=2?PETSAD:PETMSG)[Math.floor(Math.random()*(p.hearts<=2?PETSAD:PETMSG).length)]};
+  app.querySelectorAll("[data-acc]").forEach(c=>c.onchange=()=>{p.acc[c.dataset.acc]=c.checked;if(c.dataset.acc==="hat"&&c.checked)p.acc.crown=false;if(c.dataset.acc==="crown"&&c.checked)p.acc.hat=false;save();pet()});
+  petLevelUp();window.scrollTo(0,0);
+}
 function home(){
   view="home";S=null;document.body.classList.remove("quiz");
   const t=D.days[dkey()],done=t&&t.done,prog=t&&!t.done&&t.res.length?t.res.length:0;
@@ -250,6 +305,7 @@ function home(){
     </div>
     ${wait.length?`<div class="sub">おうちの人の確認まち：${wait.length}件（★${wait.reduce((s,x)=>s+x.stars,0)}）</div>`:""}
   </div>
+  ${petCard()}
   <h2>今日のやくそく <span class="note" style="font-size:14px">${esc(D.cfg.start||"16:00")}スタート</span></h2>
   ${taskList()}
   ${myTests().length?`<h2>勉強</h2>
@@ -267,6 +323,9 @@ function home(){
   <div class="cal" aria-label="この1週間">${cal.join("")}</div>
   <div class="foot"><span class="note" style="margin:0">記録はおうちのスプレッドシートに保存されます。</span><button class="btn s" id="parent">おうちの人</button></div>`;
   if($("daily"))$("daily").onclick=()=>start("daily");
+  if(D.pet&&D.pet.on&&petDaily())save();
+  if($("pet"))$("pet").onclick=pet;
+  if(D.pet&&D.pet.on)setTimeout(petLevelUp,300);
   if($("free"))$("free").onclick=study;$("gacha").onclick=gacha;$("shop").onclick=shop;$("mine").onclick=mine;
   $("parent").onclick=()=>askPin(()=>parent(P.id),"おうちの人のページ");
   app.querySelectorAll("[data-tk]").forEach(b=>b.onclick=()=>taskDone(D.tasks.find(x=>x.id===b.dataset.tk),b.dataset.end===""?null:+b.dataset.end));
@@ -718,6 +777,9 @@ function parent(pid){
     <h3>さいきんの記録</h3>
     <div class="scroll"><table class="hist"><tbody>${[...d.acts.slice(0,15).map(x=>({at:x.at,t:`${esc(x.name)}（${x.st==="ok"?"OK":x.st==="no"?"ちがう":"確認まち"}）`,v:"★"+x.stars})),...d.prizes.slice(0,15).map(p=>({at:p.at,t:esc(RANK[p.rank]||"券")+(p.note?" ・ "+esc(p.note):""),v:p.rank?`＋${p.min}分`:""}))].sort((x,y)=>y.at-x.at).slice(0,20).map(r=>`<tr><td class="n">${tshow(r.at)}</td><td>${r.t}</td><td class="n">${r.v}</td></tr>`).join("")||`<tr><td>まだ記録はありません。</td></tr>`}</tbody></table></div>
     <p class="note">すべての記録は、スプレッドシートの「記録」シートに1行ずつ入っています。</p>
+    <h3>なかま育成</h3>
+    <label class="ck"><input type="checkbox" id="peton" ${d.pet.on?"checked":""}>なかま育成をつかう（キャラクターを育てる）</label>
+    ${d.pet.type?`<p class="note" style="margin:4px 0">いまのなかま：${esc(d.pet.name)}（${PET.TYPES[d.pet.type].name}・レベル${PET.info(d.pet.exp).lv}・ごはん${d.pet.food}こ）</p><div class="acts" style="margin-top:4px"><button class="btn s" id="petrs">なかまを最初からえらびなおす</button></div>`:""}
     <h3>登録</h3>
     <div class="acts"><button class="btn" id="edp">名前・学年・色を変える</button><button class="btn r" id="delp">${esc(sel.name)}を消す</button></div>`;
   }
@@ -789,6 +851,8 @@ function parent(pid){
       c.st={daily:num("s_daily",0,20,0),bonus:num("s_bonus",0,20,0)};c.ms=[0,1].map(i=>[num("ms_n"+i,0,30,0),num("ms_s"+i,0,20,0)]).filter(x=>x[0]>0&&x[1]>0).sort((x,y)=>x[0]-y[0]);c.yen=num("yen",0,100,0);
       c.bonusMin=num("bm",1,10,9);c.pass=num("ps",0,100,70);c.writeOK=$("wok").checked;
       commit([key],[logRow("設定","ごほうびの設定を変更","",sel.name,d)]);$("cfm").textContent=`保存しました（ガチャ1回で平均 ${(p[0]*m[0]+p[1]*m[1]+p[2]*m[2])/100}分）`};
+    $("peton").onchange=e=>{d.pet.on=e.target.checked;commit([key],[logRow("設定",`なかま育成を${d.pet.on?"つかう":"つかわない"}`,"",sel.name,d)]);toast(d.pet.on?"なかま育成をつかうようにしました":"なかま育成をとめました")};
+    if($("petrs"))$("petrs").onclick=()=>{const b=$("petrs");if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent="レベルも0にもどります。もう一度おすと決定";return}d.pet.type="";d.pet.exp=0;d.pet.food=0;d.pet.seenLv=0;d.pet.seenStage=0;commit([key]);parent(sel.id)};
     $("edp").onclick=()=>editProfile(sel,()=>parent(sel.id));
     $("delp").onclick=()=>{const b=$("delp");if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent="記録も見えなくなります。もう一度おすと消します";return}
       a.profiles=a.profiles.filter(p=>p.id!==sel.id);if(P&&P.id===sel.id)useProfile(null);commit(["app"],[logRow("登録","登録を消した","",sel.name,d)]);parent()};
