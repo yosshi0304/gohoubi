@@ -97,14 +97,20 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden&&["who","h
 
 /* ---------- データの形 ---------- */
 const DEF_TASKS=()=>[
-  {id:"t1",name:"宿題",stars:2,freq:"daily"},
+  {id:"t1",name:"宿題",stars:1,freq:"daily"},
   {id:"t2",name:"お手伝い",stars:1,freq:"any"},
-  {id:"t3",name:"習い事",stars:2,freq:"any"},
+  {id:"t3",name:"習い事",stars:1,freq:"any"},
+  {id:"t5",name:"習い事の宿題",stars:1,freq:"daily"},
   {id:"t4",name:"はやね・はやおき",stars:1,freq:"daily"}];
 const newKid=()=>({stars:0,lose:0,prizes:[],acts:[],tasks:DEF_TASKS(),weak:[],best:{},seen:{},days:{},free:{},bonusLog:{},
   opt:{mode:"pick",furi:true,shuf:true},
-  cfg:{cost:3,p:[10,20,40],m:[30,15,5],shop:[[2,5],[5,15],[9,30]],st:{daily:3,bonus:2,half:2,all:2},pass:70,bonusMin:9,writeOK:false}});
-function fixKid(d){d=d||{};const n=newKid();for(const k in n)if(d[k]==null)d[k]=n[k];
+  cfg:{ver:2,cost:5,p:[10,20,40],m:[30,15,5],shop:[[3,5],[8,15],[15,30]],st:{daily:2,bonus:1,half:1,all:1},pass:70,bonusMin:9,writeOK:false}});
+function fixKid(d){d=d||{};const n=newKid();
+  /* 最初の甘めの設定のままなら、きびしめの設定に入れかえる */
+  if(d.cfg&&!d.cfg.ver){const c=d.cfg,same=JSON.stringify([c.cost,c.shop,c.st])===JSON.stringify([3,[[2,5],[5,15],[9,30]],{daily:3,bonus:2,half:2,all:2}]);
+    if(same){c.cost=5;c.shop=[[3,5],[8,15],[15,30]];c.st={daily:2,bonus:1,half:1,all:1}}c.ver=2;
+    if(d.tasks&&JSON.stringify(d.tasks.map(t=>[t.id,t.stars]))===JSON.stringify([["t1",2],["t2",1],["t3",2],["t4",1]])){d.tasks=DEF_TASKS()}}
+  for(const k in n)if(d[k]==null)d[k]=n[k];
   d.cfg=Object.assign(n.cfg,d.cfg);d.cfg.st=Object.assign(newKid().cfg.st,d.cfg.st);d.opt=Object.assign(newKid().opt,d.opt);return d}
 const A=()=>{if(!docs.app)docs.app={rev:0,obj:{}};const a=docs.app.obj;a.profiles=a.profiles||[];a.status=a.status||{};a.pin=a.pin||"";return a};
 const kidDoc=id=>{const k="p:"+id;if(!docs[k])docs[k]={rev:0,obj:newKid()};docs[k].obj=fixKid(docs[k].obj);return docs[k].obj};
