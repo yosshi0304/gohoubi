@@ -104,7 +104,8 @@ const DEF_TASKS=()=>[
   {id:"t2",name:"お手伝い",stars:1,freq:"any"},
   {id:"t3",name:"習い事",stars:1,freq:"any"},
   {id:"t5",name:"習い事の宿題",stars:1,freq:"daily"},
-  {id:"t4",name:"はやね・はやおき",stars:1,freq:"daily"}];
+  {id:"t4",name:"ねる",stars:1,freq:"daily",by:"21:00"},
+  {id:"t6",name:"おきる",stars:1,freq:"daily",by:"06:30"}];
 const newKid=()=>({stars:0,lose:0,prizes:[],acts:[],tasks:DEF_TASKS(),weak:[],best:{},seen:{},days:{},free:{},bonusLog:{},
   opt:{mode:"pick",furi:true,shuf:true},
   cfg:{ver:2,cost:5,p:[10,20,40],m:[30,15,5],shop:[[3,5],[8,15],[15,30]],st:{daily:2,bonus:1},ms:[[2,1],[4,1]],yen:1,pass:70,bonusMin:9,writeOK:false}});
@@ -217,6 +218,10 @@ function todayDay(){
   }
   return D.days[k];
 }
+const hm=ts=>{const d=new Date(ts);return d.getHours()+":"+pad(d.getMinutes())};
+const hm2=s=>{const [h,m]=String(s).split(":").map(Number);return h+"時"+(m?m+"分":"")};
+const byLabel=s=>hm2(s)+"まで";
+const isLate=t=>{if(!t.by)return false;const [h,m]=t.by.split(":").map(Number),n=new Date();return n.getHours()*60+n.getMinutes()>h*60+m};
 const doneToday=t=>D.acts.filter(x=>x.task===t.id&&x.st!=="no"&&dkey(new Date(x.at))===dkey());
 function home(){
   view="home";S=null;document.body.classList.remove("quiz");
@@ -237,9 +242,10 @@ function home(){
     ${wait.length?`<div class="sub">おうちの人の確認まち：${wait.length}件（★${wait.reduce((s,x)=>s+x.stars,0)}）</div>`:""}
   </div>
   <h2>今日のやること</h2>
-  <div class="tasks">${D.tasks.map(tk=>{const dn=doneToday(tk),ok=dn.filter(x=>x.st==="ok").length,wt=dn.filter(x=>x.st==="wait").length,lock=tk.freq==="daily"&&dn.length>0;
-    return `<div class="task${lock?(ok?" done":" wait"):""}"><span><b>${esc(tk.name)}</b><span class="meta">★${tk.stars} ・ ${tk.freq==="daily"?"1日1回":"何回でも"}</span>${ok||wt?`<br><span class="st ${wt?"wait":"ok"}">${ok?`今日 ${ok}回 OK`:""}${ok&&wt?" ・ ":""}${wt?`確認まち ${wt}`:""}</span>`:""}</span>
-    <button class="btn s main" data-tk="${esc(tk.id)}" ${lock?"disabled":""}>${lock?(ok?"できた！":"確認まち"):"おわった！"}</button></div>`}).join("")||`<p class="note">おうちの人が「やること」を決めると、ここに出ます。</p>`}</div>
+  <div class="tasks">${D.tasks.map(tk=>{const dn=doneToday(tk),ok=dn.filter(x=>x.st==="ok").length,wt=dn.filter(x=>x.st==="wait").length,lock=tk.freq==="daily"&&dn.length>0,late=!lock&&isLate(tk);
+    const times=dn.map(x=>`${hm(x.at)} ${x.st==="ok"?"OK":"確認まち"}`).join("・");
+    return `<div class="task${lock?(ok?" done":" wait"):""}"><span><b>${esc(tk.name)}${tk.by?`<span class="by">${byLabel(tk.by)}</span>`:""}</b><span class="meta">★${tk.stars} ・ ${tk.freq==="daily"?"1日1回":"何回でも"}</span>${times?`<br><span class="st ${wt?"wait":"ok"}">${times}</span>`:""}${late?`<br><span class="st" style="color:var(--red)">今日は${hm2(tk.by)}をすぎたよ。また明日！</span>`:""}</span>
+    <button class="btn s main" data-tk="${esc(tk.id)}" ${lock||late?"disabled":""}>${lock?(ok?"できた！":"確認まち"):late?"時間すぎ":"おわった！"}</button></div>`}).join("")||`<p class="note">おうちの人が「やること」を決めると、ここに出ます。</p>`}</div>
   ${myTests().length?`<h2>勉強</h2>
   <div class="study">
     <section class="today${done?" done":""}">
@@ -642,7 +648,8 @@ function parent(pid){
       <div class="acts" style="margin:0"><button class="btn main">${esc(sel.name)}に時間券をわたす</button></div>
     </form>
     <h3>やること（★がもらえること）</h3>
-    <form id="tf">${d.tasks.map((t,i)=>`<div class="ted"><input data-tn="${i}" value="${esc(t.name)}" maxlength="16" aria-label="名前"><input data-ts="${i}" type="number" min="0" max="20" value="${t.stars}" inputmode="numeric" aria-label="★"><select data-tq="${i}"><option value="daily" ${t.freq==="daily"?"selected":""}>1日1回</option><option value="any" ${t.freq==="any"?"selected":""}>何回でも</option></select><button type="button" class="btn s r" data-td="${i}">けす</button></div>`).join("")}
+    <p class="note" style="margin:0 0 6px">「時間」を入れると「21時まで」のように表示され、その時間をすぎると、その日は押せなくなります。時間がいらないものは空のままにしてください。</p>
+    <form id="tf">${d.tasks.map((t,i)=>`<div class="ted"><input class="tn" data-tn="${i}" value="${esc(t.name)}" maxlength="16" aria-label="名前"><button type="button" class="btn s r td" data-td="${i}">けす</button><label class="tl">★<input data-ts="${i}" type="number" min="0" max="20" value="${t.stars}" inputmode="numeric" aria-label="★"></label><select data-tq="${i}"><option value="daily" ${t.freq==="daily"?"selected":""}>1日1回</option><option value="any" ${t.freq==="any"?"selected":""}>何回でも</option></select><label class="tl">時間<input data-tb="${i}" type="time" value="${esc(t.by||"")}" aria-label="何時まで"></label></div>`).join("")}
       <div class="acts" style="margin:0"><button type="button" class="btn" id="tadd">＋ やることを足す</button><button class="btn main">やることを保存</button></div><span class="note" id="tm"></span></form>
     <h3>ごほうびの設定</h3>
     <form class="pset" id="cf">
@@ -716,7 +723,7 @@ function parent(pid){
     $("gs").onsubmit=e=>{e.preventDefault();const n=parseInt($("gsn").value)||0;if(!n)return;commit([key],[addStars(n,"おうちの人",n>0?`★を${n}こわたした`:`★を${-n}こへらした`,d,sel.name)]);toast(`${sel.name}の★を${n>0?"ふやしました":"へらしました"}`);parent(sel.id)};
     const gvt=()=>$("gvt").textContent=`合計${(parseInt($("gvm").value)||0)*(parseInt($("gvc").value)||1)}分`;$("gvm").onchange=gvt;$("gvc").onchange=gvt;
     $("gv").onsubmit=e=>{e.preventDefault();const m=parseInt($("gvm").value)||15,n=parseInt($("gvc").value)||1,note=$("gvn").value.trim();for(let i=0;i<n;i++)give(m,+$("gvk").value,note,d);commit([key],[logRow("おうちの人",`時間券 ＋${m}分×${n}枚${note?"（"+note+"）":""}`,"",sel.name,d)]);toast(`時間券（${m}分×${n}枚）をわたしました`);parent(sel.id)};
-    const readTasks=()=>d.tasks.map((t,i)=>({id:t.id,name:(app.querySelector(`[data-tn="${i}"]`).value.trim()||t.name),stars:Math.max(0,Math.min(20,parseInt(app.querySelector(`[data-ts="${i}"]`).value)||0)),freq:app.querySelector(`[data-tq="${i}"]`).value}));
+    const readTasks=()=>d.tasks.map((t,i)=>({id:t.id,name:(app.querySelector(`[data-tn="${i}"]`).value.trim()||t.name),stars:Math.max(0,Math.min(20,parseInt(app.querySelector(`[data-ts="${i}"]`).value)||0)),freq:app.querySelector(`[data-tq="${i}"]`).value,by:(app.querySelector(`[data-tb="${i}"]`).value||"").slice(0,5)}));
     $("tadd").onclick=()=>{d.tasks=readTasks();d.tasks.push({id:"t"+Date.now(),name:"新しいやること",stars:1,freq:"daily"});parent(sel.id)};
     app.querySelectorAll("[data-td]").forEach(b=>b.onclick=()=>{d.tasks=readTasks();d.tasks.splice(+b.dataset.td,1);commit([key]);parent(sel.id)});
     $("tf").onsubmit=e=>{e.preventDefault();d.tasks=readTasks();commit([key]);$("tm").textContent="保存しました"};

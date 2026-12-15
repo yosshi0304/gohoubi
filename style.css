@@ -232,10 +232,13 @@ body.quiz .clock{font-size:13px}
 .wrow{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;border:2px solid var(--yel);background:var(--yelbg);border-radius:14px;padding:8px 10px}
 .wrow b{font-weight:900}
 .wrow .d{font-size:13px;color:var(--soft)}
-.ted{display:grid;grid-template-columns:minmax(0,1fr) 4.2em 7.5em auto;gap:6px;align-items:center;margin-bottom:6px}
+.ted{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr);grid-template-areas:"n n d" "s q b";gap:6px;align-items:center;margin-bottom:10px;padding-bottom:10px;border-bottom:1px dashed var(--line)}
+.ted .tn{grid-area:n}.ted .td{grid-area:d}.ted .tl{display:flex;align-items:center;gap:4px;font-weight:900;font-size:14px;white-space:nowrap}
+.ted .tl:first-of-type{grid-area:s}.ted select{grid-area:q}.ted .tl:last-of-type{grid-area:b}
+.task .by{font-size:13px;font-weight:900;color:#fff;background:var(--or);border-radius:999px;padding:1px 8px;margin-left:8px;vertical-align:middle}
 .ted input,.ted select,.inp{font:700 16px "Zen Maru Gothic";padding:8px;border:2px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink);width:100%}
 .setup{max-width:440px;display:grid;gap:12px;margin-top:10px}
 .setup input{font:900 22px "Zen Maru Gothic";padding:10px;border:2px solid var(--line);border-radius:12px;width:100%;letter-spacing:.05em}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}
 .kv b{white-space:nowrap}
-@media(max-width:520px){.starbox{grid-template-columns:1fr}.starbox .side{grid-template-columns:1fr 1fr;min-width:0}.study{grid-template-columns:1fr}.ted{grid-template-columns:minmax(0,1fr) 3.8em 6.6em auto}}
+@media(max-width:520px){.starbox{grid-template-columns:1fr}.starbox .side{grid-template-columns:1fr 1fr;min-width:0}.study{grid-template-columns:1fr}}
