@@ -242,3 +242,21 @@ body.quiz .clock{font-size:13px}
 .kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;font-size:15px}
 .kv b{white-space:nowrap}
 @media(max-width:520px){.starbox{grid-template-columns:1fr}.starbox .side{grid-template-columns:1fr 1fr;min-width:0}.study{grid-template-columns:1fr}}
+
+[hidden]{display:none!important}
+.task .tt2{display:block;font-weight:900;font-size:15px;color:var(--or);font-variant-numeric:tabular-nums;line-height:1.2}
+.task.next{border-color:var(--or);box-shadow:0 0 0 3px color-mix(in srgb,var(--or) 25%,transparent)}
+.task .tb{display:grid;gap:4px;justify-items:end}
+.lk{border:0;background:none;color:var(--soft);font:700 13px "Zen Maru Gothic";text-decoration:underline;cursor:pointer;padding:2px}
+.pv{background:var(--orbg);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:10px}
+.ted2{border:2px solid var(--line);border-radius:14px;padding:10px;margin:10px 0;display:grid;gap:8px}
+.ted2 .r1{display:grid;grid-template-columns:auto auto minmax(0,1fr) auto;gap:6px;align-items:center}
+.ted2 .r1 .btn.s{min-height:40px;padding:0 12px}
+.ted2 .r2{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.ted2 .r2 select{width:auto;flex:0 0 auto}
+.ted2 .tl{display:flex;align-items:center;gap:4px;font-weight:900;font-size:14px;white-space:nowrap}
+.ted2 .tl input{width:5.2em}
+.ted2 .tl input[type=time]{width:7.4em}
+.days{display:flex;flex-wrap:wrap;gap:4px}
+.days label{display:flex;align-items:center;gap:2px;border:2px solid var(--line);border-radius:999px;padding:2px 9px;font-weight:900;font-size:14px;cursor:pointer}
+.days input{accent-color:var(--or)}
