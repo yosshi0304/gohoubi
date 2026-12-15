@@ -260,3 +260,6 @@ body.quiz .clock{font-size:13px}
 .days{display:flex;flex-wrap:wrap;gap:4px}
 .days label{display:flex;align-items:center;gap:2px;border:2px solid var(--line);border-radius:999px;padding:2px 9px;font-weight:900;font-size:14px;cursor:pointer}
 .days input{accent-color:var(--or)}
+
+.task .st.run{color:var(--grn);font-variant-numeric:tabular-nums}
+.task .st.run.over{color:var(--red)}

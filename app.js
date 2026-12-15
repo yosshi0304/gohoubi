@@ -107,7 +107,7 @@ const DEF_TASKS=()=>[
   {id:"t2",name:"お手伝い",stars:1,late:1,freq:"any",mode:"none",days:ALLDAYS.slice()},
   {id:"t3",name:"習い事",stars:1,late:1,freq:"any",mode:"none",days:ALLDAYS.slice()},
   {id:"t4",name:"ねる",stars:2,late:1,freq:"daily",mode:"at",by:"21:00",days:ALLDAYS.slice()}];
-const newKid=()=>({skip:{},stars:0,lose:0,prizes:[],acts:[],tasks:DEF_TASKS(),weak:[],best:{},seen:{},days:{},free:{},bonusLog:{},
+const newKid=()=>({run:{},skip:{},stars:0,lose:0,prizes:[],acts:[],tasks:DEF_TASKS(),weak:[],best:{},seen:{},days:{},free:{},bonusLog:{},
   opt:{mode:"pick",furi:true,shuf:true},
   cfg:{ver:2,start:"16:00",cost:5,p:[10,20,40],m:[30,15,5],shop:[[3,5],[8,15],[15,30]],st:{daily:2,bonus:1},ms:[[2,1],[4,1]],yen:1,pass:70,bonusMin:9,writeOK:false}});
 function fixKid(d){d=d||{};const n=newKid();
@@ -272,34 +272,45 @@ function home(){
   app.querySelectorAll("[data-tk]").forEach(b=>b.onclick=()=>taskDone(D.tasks.find(x=>x.id===b.dataset.tk),b.dataset.end===""?null:+b.dataset.end));
   app.querySelectorAll("[data-sk]").forEach(b=>b.onclick=()=>setSkip(b.dataset.sk,true));
   app.querySelectorAll("[data-unsk]").forEach(b=>b.onclick=()=>setSkip(b.dataset.unsk,false));
+  app.querySelectorAll("[data-start]").forEach(b=>b.onclick=()=>startRun(b.dataset.start));
+  app.querySelectorAll("[data-stop]").forEach(b=>b.onclick=()=>stopRun(b.dataset.stop));
   window.scrollTo(0,0);
 }
 function taskList(){
   const PL=plan(),now=nowMin();let next=null;
   const act=PL.filter(x=>!x.off&&!x.sk),sk=PL.filter(x=>x.sk),off=PL.filter(x=>x.off&&!x.sk);
   const rows=act.map(({t,end})=>{const dn=doneToday(t),ok=dn.filter(x=>x.st==="ok").length,wt=dn.filter(x=>x.st==="wait").length,lock=t.freq==="daily"&&dn.length>0;
-    const over=!lock&&end!=null&&now>end;if(!lock&&!next&&t.freq==="daily"&&(end==null||end>=now))next=t.id;
-    const done=dn.map(x=>`${hm(x.at)} ★${x.stars}${x.timed?(x.late?"（おくれ）":"（時間どおり）"):""} ${x.st==="ok"?"OK":"確認まち"}`).join("・");
+    const tm=t.mode==="dur"&&!lock,run=tm?runOf(t.id):null;
+    const over=!lock&&!tm&&end!=null&&now>end;if(!lock&&!next&&t.freq==="daily"&&(end==null||end>=now))next=t.id;
+    const done=dn.map(x=>`${hm(x.at)} ★${x.stars}${x.took?`（${x.took}分）`:x.timed?(x.late?"（おくれ）":"（時間どおり）"):""} ${x.st==="ok"?"OK":"確認まち"}`).join("・");
     return `<div class="task${lock?(ok?" done":" wait"):""}${next===t.id?" next":""}">
-      <span>${end!=null?`<span class="tt2">〜${mhm(end)}</span>`:""}<b>${esc(t.name)}${next===t.id?`<span class="by">いまはこれ</span>`:""}</b><span class="meta">${end!=null?`★${t.stars}（おくれたら★${t.late}）`:`★${t.stars}`} ・ ${t.freq==="daily"?(t.mode==="dur"?t.dur+"分":"1日1回"):"何回でも"}</span>${done?`<br><span class="st ${wt?"wait":"ok"}">${done}</span>`:""}${over?`<br><span class="st" style="color:var(--red)">${mhm(end)}をすぎたよ。いまおわっても★${t.late}</span>`:""}</span>
-      <span class="tb"><button class="btn s main" data-tk="${esc(t.id)}" data-end="${end==null?"":end}" ${lock?"disabled":""}>${lock?(ok?"できた！":"確認まち"):"おわった！"}</button>${!dn.length&&t.freq==="daily"?`<button class="lk" data-sk="${esc(t.id)}">今日はなし</button>`:""}</span></div>`}).join("");
+      <span>${end!=null?`<span class="tt2">〜${mhm(end)}</span>`:""}<b>${esc(t.name)}${next===t.id?`<span class="by">いまはこれ</span>`:""}</b><span class="meta">${t.mode==="dur"?`${t.dur}分でできたら★${t.stars}（こえたら★${t.late}）`:end!=null?`★${t.stars}（おくれたら★${t.late}）`:`★${t.stars}`} ・ ${t.freq==="daily"?"1日1回":"何回でも"}</span>${run?`<br><span class="st run" data-run="${run}" data-dur="${t.dur}" data-late="${t.late}">はかっています</span>`:""}${done?`<br><span class="st ${wt?"wait":"ok"}">${done}</span>`:""}${over?`<br><span class="st" style="color:var(--red)">${mhm(end)}をすぎたよ。いまおわっても★${t.late}</span>`:""}</span>
+      <span class="tb">${tm&&!run?`<button class="btn s y" data-start="${esc(t.id)}">はじめる</button>`:`<button class="btn s main" data-tk="${esc(t.id)}" data-end="${end==null?"":end}" ${lock?"disabled":""}>${lock?(ok?"できた！":"確認まち"):"おわった！"}</button>`}${run?`<button class="lk" data-stop="${esc(t.id)}">やりなおす</button>`:!dn.length&&t.freq==="daily"?`<button class="lk" data-sk="${esc(t.id)}">今日はなし</button>`:""}</span></div>`}).join("");
   return `<div class="tasks">${rows||`<p class="note">おうちの人が「やること」を決めると、ここに出ます。</p>`}</div>
   ${sk.length?`<p class="note">今日はなし：${sk.map(({t})=>`${esc(t.name)} <button class="lk" data-unsk="${esc(t.id)}">もどす</button>`).join("　")}</p>`:""}
   ${off.length?`<p class="note">今日はお休みの日：${off.map(({t})=>esc(t.name)).join("・")}</p>`:""}`;
 }
+/* 「かかる時間」の項目は、はじめる→おわった！で、かかった時間をはかる */
+function runOf(id){D.run=D.run||{};const r=D.run[id];if(r&&dkey(new Date(r))!==dkey()){delete D.run[id];return null}return r||null}
+function startRun(id){D.run=D.run||{};D.run[id]=Date.now();const t=D.tasks.find(x=>x.id===id);commit([myKey()],[logRow("やること",`${t?t.name:""}：スタート`,0)]);home()}
+function stopRun(id){if(D.run)delete D.run[id];commit([myKey()]);home()}
+const mmss=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+":"+pad(s%60)};
+setInterval(()=>document.querySelectorAll("[data-run]").forEach(e=>{const el=Date.now()-(+e.dataset.run),lim=(+e.dataset.dur)*60000;
+  e.textContent=el<=lim?`はかっています ${mmss(el)}（あと${mmss(lim-el)}）`:`${e.dataset.dur}分をこえたよ ${mmss(el)}（おわったら★${e.dataset.late}）`;e.classList.toggle("over",el>lim)}),1000);
 function setSkip(id,on){const k=dkey();D.skip=D.skip||{};let a=D.skip[k]||[];a=on?[...new Set([...a,id])]:a.filter(x=>x!==id);D.skip[k]=a;
   Object.keys(D.skip).sort().slice(0,-14).forEach(x=>delete D.skip[x]);
   const t=D.tasks.find(x=>x.id===id);commit([myKey()],[logRow("やること",`${t?t.name:""}${on?"：今日はなし":"：やっぱりやる"}`,0)]);home()}
 function taskDone(tk,end){
-  const late=end!=null&&nowMin()>end,stars=late?tk.late:tk.stars;
+  const run=tk.mode==="dur"?runOf(tk.id):null,ms=run?Date.now()-run:0,took=run?Math.max(1,Math.round(ms/60000)):null;
+  const late=run?ms>tk.dur*60000:(end!=null&&nowMin()>end),stars=late?tk.late:tk.stars;
   const ov=document.createElement("div");ov.className="ov";
-  ov.innerHTML=`<form class="dlg"><b>「${esc(tk.name)}」おわった？</b><span class="note" style="margin:0;font-weight:700">${end==null?"":late?`${mhm(end)}をすぎたので `:`${mhm(end)}までにできた！ `}おうちの人がOKすると★${stars}もらえるよ。</span>
+  ov.innerHTML=`<form class="dlg"><b>「${esc(tk.name)}」おわった？</b><span class="note" style="margin:0;font-weight:700">${run?(late?`${took}分かかったよ（目標${tk.dur}分）。 `:`${took}分でできた！（目標${tk.dur}分） `):end==null?"":late?`${mhm(end)}をすぎたので `:`${mhm(end)}までにできた！ `}おうちの人がOKすると★${stars}もらえるよ。</span>
   ${A().pin?`<span class="note" style="margin:0">おうちの人がいっしょなら、いま暗証番号を入れてOK</span><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="暗証番号">`:""}
   <span class="err" id="err"></span>
   <div class="acts" style="margin:0;flex-direction:column">${A().pin?`<button class="btn main">いまOKする</button>`:""}<button type="button" class="btn y" id="later">あとでOKしてもらう</button><button type="button" class="btn" id="cx">やめる</button></div></form>`;
   document.body.appendChild(ov);
-  const tag=end==null?"":late?"・おくれ":"・時間どおり";
-  const add=st=>{const a={id:"a"+Date.now(),task:tk.id,name:tk.name,stars,at:Date.now(),st,timed:end!=null,late};D.acts.unshift(a);D.acts=D.acts.slice(0,300);
+  const tag=run?`・${took}分（目標${tk.dur}分）`:end==null?"":late?"・おくれ":"・時間どおり";
+  const add=st=>{const a={id:"a"+Date.now(),task:tk.id,name:tk.name,stars,at:Date.now(),st,timed:!!run||end!=null,late,took};if(run&&D.run)delete D.run[tk.id];D.acts.unshift(a);D.acts=D.acts.slice(0,300);
     const logs=[logRow("やること",tk.name+tag+(st==="ok"?"（その場でOK）":"（確認まち）"),0)];
     if(st==="ok"){a.okAt=Date.now();logs[0]=addStars(stars,"やること",tk.name+tag+"（その場でOK）")}
     commit([myKey()],logs);ov.remove();home();toast(st==="ok"?`★${stars}もらったよ！`:"おうちの人の確認まちに入れたよ");};
