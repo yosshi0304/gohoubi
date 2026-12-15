@@ -1,0 +1,728 @@
+/* ごほうびアプリ 本体
+   記録は Google スプレッドシート（Apps Script）に保存する。
+   このファイルは GitHub Pages から配信される。 */
+(function(){
+"use strict";
+const API="https://script.google.com/macros/s/AKfycbw8CGXDYgGfNT4mRqe8bDN6zkloszcrAb_LDUriq2hoa7HFNeI_mc0Zo1XZnlrLC3FfYw/exec";
+const LKEY="gohoubi";
+const {TESTS,LOOK}=window.QDATA;
+
+/* ---- build questions ---- */
+function parseQ(s,t,g,i){
+  let m=s.match(/^(.*?)\[([^:\]]+):([^\]]+)\](.*)$/);
+  const base={id:t.id+":"+g.id+"-"+(i+1),tid:t.id,gid:g.id,gname:g.name,n:i+1,v:t.vertical};
+  if(m)return Object.assign(base,{t:"k",pre:m[1],word:m[2],ans:[...m[2]],yomi:m[3],post:m[4]});
+  m=s.match(/^(.*?)\{([^:}]+):([^}]+)\}(.*)$/);
+  const o=m[3].split("|");
+  return Object.assign(base,{t:"o",pre:m[1],word:o[0],ans:[o[0]],opts:o,yomi:m[2],post:m[4]});
+}
+const ALL=[];
+TESTS.forEach(t=>{t.items=[];t.units=[];t.groups.forEach(g=>{const it=g.qs.map((s,i)=>parseQ(s,t,g,i));t.items.push(...it);
+  for(let a=0;a<it.length;a+=10){const part=it.slice(a,a+10);const multi=it.length>10;
+    t.units.push({key:t.id+":"+g.id+(multi?"-"+(a/10+1):""),title:g.name,sub:multi?`${a+1}〜${a+part.length}`:`${part.length}問`,items:part})}});
+  t.chars=[...new Set(t.items.filter(q=>q.t==="k").flatMap(q=>q.ans))];ALL.push(...t.items)});
+const BYID=Object.fromEntries(ALL.map(q=>[q.id,q]));
+const TBYID=Object.fromEntries(TESTS.map(t=>[t.id,t]));
+
+const sh=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.random()*(i+1)|0;[a[i],a[j]]=[a[j],a[i]]}return a};
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pad=n=>String(n).padStart(2,"0");
+const dkey=(d=new Date())=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+const dshow=k=>{const [y,m,d]=k.split("-").map(Number);return m+"/"+d+"（"+"日月火水木金土"[new Date(y,m-1,d).getDay()]+"）"};
+const tshow=ts=>{const d=new Date(ts);return (d.getMonth()+1)+"/"+d.getDate()+" "+d.getHours()+":"+pad(d.getMinutes())};
+const RANK=["はずれ","1等","2等","3等","がんばり券","おうちの人から","交換所"];
+const COLORS=["#ee6a1c","#d6336c","#2f6fe0","#1f9a55","#8a4fd8"];
+const app=document.getElementById("app");
+const $=id=>document.getElementById(id);
+
+/* =========================================================
+   保存のしくみ
+   docs: { key: {rev, obj} }   key = "app" か "p:<子どものid>"
+   ========================================================= */
+const local=(()=>{try{return JSON.parse(localStorage.getItem(LKEY))||{}}catch(e){return {}}})();
+const saveLocal=()=>{try{localStorage.setItem(LKEY,JSON.stringify(local))}catch(e){}};
+local.docs=local.docs||{};local.dirty=local.dirty||[];local.logs=local.logs||[];
+let docs=local.docs, inflight=false, timer=null, online=true, view="";
+function setSync(t,off){const s=$("sync");s.textContent=t;s.classList.toggle("off",!!off)}
+function updSync(){if(!local.code){setSync("");return}
+  if(!online)setSync("オフライン・あとで保存",true);else if(inflight||local.dirty.length)setSync("保存中…");else setSync("保存ずみ");}
+async function api(body){
+  const r=await fetch(API,{method:"POST",body:JSON.stringify(Object.assign({code:local.code},body))});
+  if(!r.ok)throw new Error("http "+r.status);
+  return r.json();
+}
+function toast(t){const e=$("toast");e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,3500)}
+function commit(keys,logs){
+  keys.forEach(k=>{if(!local.dirty.includes(k))local.dirty.push(k)});
+  if(logs)local.logs.push(...[].concat(logs));
+  saveLocal();updSync();clearTimeout(timer);timer=setTimeout(flush,700);
+}
+async function flush(){
+  if(inflight||!local.dirty.length||!local.code)return;
+  inflight=true;updSync();
+  const keys=local.dirty.slice(),logs=local.logs.slice();
+  const send=keys.map(k=>({key:k,baseRev:(docs[k]&&docs[k].rev)||0,json:JSON.stringify(docs[k]?docs[k].obj:{})}));
+  try{
+    const r=await api({action:"save",docs:send,log:logs});
+    if(r.error==="bad_code"){inflight=false;local.code="";saveLocal();setupScreen("家族コードが合いません。もう一度入れてください。");return}
+    online=true;
+    (r.saved||[]).forEach(s=>{if(docs[s.key])docs[s.key].rev=s.rev});
+    local.dirty=local.dirty.filter(k=>!keys.includes(k));
+    if(r.conflicts&&r.conflicts.length){
+      r.conflicts.forEach(c=>{docs[c.key]={rev:c.rev,obj:JSON.parse(c.json||"{}")}});
+      local.logs=local.logs.slice(logs.length);
+      toast("ほかの端末で記録が変わっていたので、新しい記録にそろえました。もう一度やってね。");
+      refreshView();
+    }else local.logs=local.logs.slice(logs.length);
+    saveLocal();
+  }catch(e){online=false;setTimeout(flush,15000)}
+  inflight=false;updSync();
+  if(local.dirty.length&&online)setTimeout(flush,300);
+}
+async function loadAll(silent){
+  if(!local.code)return false;
+  if(local.dirty.length){await flush();if(local.dirty.length)return false}
+  try{
+    const r=await api({action:"load"});
+    if(r.error==="bad_code"){local.code="";saveLocal();setupScreen("家族コードが合いません。もう一度入れてください。");return false}
+    online=true;const nd={};
+    (r.docs||[]).forEach(d=>{try{nd[d.key]={rev:d.rev,obj:JSON.parse(d.json||"{}")}}catch(e){}});
+    docs=local.docs=nd;saveLocal();updSync();
+    if(!silent)refreshView();
+    return true;
+  }catch(e){online=false;updSync();return false}
+}
+window.addEventListener("online",()=>{online=true;flush()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&["who","home","parent","mine","study"].includes(view))loadAll()});
+
+/* ---------- データの形 ---------- */
+const DEF_TASKS=()=>[
+  {id:"t1",name:"宿題",stars:2,freq:"daily"},
+  {id:"t2",name:"お手伝い",stars:1,freq:"any"},
+  {id:"t3",name:"習い事",stars:2,freq:"any"},
+  {id:"t4",name:"はやね・はやおき",stars:1,freq:"daily"}];
+const newKid=()=>({stars:0,lose:0,prizes:[],acts:[],tasks:DEF_TASKS(),weak:[],best:{},seen:{},days:{},free:{},bonusLog:{},
+  opt:{mode:"pick",furi:true,shuf:true},
+  cfg:{cost:3,p:[10,20,40],m:[30,15,5],shop:[[2,5],[5,15],[9,30]],st:{daily:3,bonus:2,half:2,all:2},pass:70,bonusMin:9,writeOK:false}});
+function fixKid(d){d=d||{};const n=newKid();for(const k in n)if(d[k]==null)d[k]=n[k];
+  d.cfg=Object.assign(n.cfg,d.cfg);d.cfg.st=Object.assign(newKid().cfg.st,d.cfg.st);d.opt=Object.assign(newKid().opt,d.opt);return d}
+const A=()=>{if(!docs.app)docs.app={rev:0,obj:{}};const a=docs.app.obj;a.profiles=a.profiles||[];a.status=a.status||{};a.pin=a.pin||"";return a};
+const kidDoc=id=>{const k="p:"+id;if(!docs[k])docs[k]={rev:0,obj:newKid()};docs[k].obj=fixKid(docs[k].obj);return docs[k].obj};
+const PURP=()=>{const a=A();return a.purposes&&a.purposes.length?a.purposes:["ゲーム","iPad","アマプラ","ネットフリックス"]};
+const active=t=>(A().status[t.id]||"on")==="on";
+
+let P=null,D=null,S=null;
+const myKey=()=>"p:"+P.id;
+const save=()=>{if(P)commit([myKey()])};
+function useProfile(id){P=A().profiles.find(p=>p.id===id)||null;D=P?kidDoc(P.id):null;
+  document.documentElement.style.setProperty("--or",P?P.color:"#ee6a1c");
+  $("ttl").textContent=P?P.name+"のごほうび":"ごほうびアプリ";$("who").hidden=!P;}
+function logRow(kind,text,stars,name,d){return {at:Date.now(),name:name||(P&&P.name)||"",kind,text,stars,left:(d||D)?(d||D).stars:""}}
+function addStars(n,kind,text,d,name){d=d||D;d.stars=Math.max(0,(d.stars||0)+n);return logRow(kind,text,n,name,d)}
+function give(min,rank,note,d){(d||D).prizes.unshift({id:Date.now()+Math.random(),rank,min,at:Date.now(),used:null,uses:[],note:note||""})}
+const spent=p=>(p.uses||[]).reduce((s,u)=>s+u.min,0)+(p.used&&!(p.uses&&p.uses.length)?p.min:0);
+const left=p=>p.rank>0?Math.max(0,p.min-spent(p)):0;
+
+/* ---------- 時計 ---------- */
+function tick(){const d=new Date();$("clock").textContent=`${d.getMonth()+1}月${d.getDate()}日（${"日月火水木金土"[d.getDay()]}）${d.getHours()}:${pad(d.getMinutes())}`}
+tick();setInterval(tick,15000);
+
+function refreshView(){
+  if(!local.code)return;
+  if(P&&!A().profiles.some(p=>p.id===P.id))useProfile(null);
+  if(P)D=kidDoc(P.id);
+  if(view==="who")who();else if(view==="home")home();else if(view==="study")study();else if(view==="mine")mine();else if(view==="parent")parent(parent.sel);
+}
+
+/* ---------- はじめての接続 ---------- */
+function setupScreen(msg){
+  view="setup";document.body.classList.remove("quiz");useProfile(null);
+  app.innerHTML=`<h2 style="margin-top:6px">はじめに</h2>
+  <p>この端末をおうちの記録（スプレッドシート）につなぎます。おうちの人が決めた<b>家族コード</b>を入れてください。</p>
+  <form class="setup" id="sf"><input id="fc" type="password" autocomplete="off" placeholder="家族コード" aria-label="家族コード">
+  <span class="err" id="se">${esc(msg||"")}</span>
+  <button class="btn main">つなぐ</button></form>
+  <p class="note">家族コードは、スプレッドシートの Apps Script の8行目に書いたものです。一度入れれば、この端末では次から入れなくて大丈夫です。</p>`;
+  $("sf").onsubmit=async e=>{e.preventDefault();const v=$("fc").value.trim();if(!v)return;
+    $("se").textContent="つないでいます…";local.code=v;
+    try{const r=await api({action:"ping"});if(!r.ok){$("se").textContent="家族コードが合いません。";local.code="";return}
+      saveLocal();await loadAll(true);who();}
+    catch(err){local.code="";$("se").textContent="つながりませんでした。インターネットにつながっているか確かめてください。"}};
+}
+
+/* ---------- だれがやる？ ---------- */
+function who(){
+  view="who";S=null;document.body.classList.remove("quiz");useProfile(null);
+  const a=A(),td=dkey();
+  const wait=a.profiles.reduce((s,p)=>s+kidDoc(p.id).acts.filter(x=>x.st==="wait").length,0);
+  app.innerHTML=`<div class="who-t">だれがやる？</div>
+  <div class="plist">
+    ${a.profiles.map(p=>{const d=kidDoc(p.id),x=d.days[td];return `<button class="pcard" style="--pc:${esc(p.color)}" data-p="${esc(p.id)}"><b>${esc(p.name)}</b><span>${p.grade}年生 ・ ★${d.stars}</span><span class="${x&&x.done?"ok":""}">${x&&x.done?"今日の10問 クリア！":"今日の10問 まだ"}</span></button>`}).join("")}
+    <button class="padd" id="add">＋ 名前を登録する</button>
+  </div>
+  ${a.profiles.length?"":`<p class="note">はじめに、おうちの人といっしょに名前を登録してね。</p>`}
+  ${wait?`<p class="gift" style="font-size:15px;margin-top:16px">おうちの人へ：確認まちが${wait}件あります。「おうちの人」から確認してください。</p>`:""}
+  <div class="foot"><span class="note" style="margin:0">記録はおうちのスプレッドシートに保存されます。</span><button class="btn s" id="parent">おうちの人</button></div>`;
+  app.querySelectorAll("[data-p]").forEach(b=>b.onclick=()=>{useProfile(b.dataset.p);home()});
+  $("add").onclick=()=>askPin(()=>editProfile(null),"名前を登録する");
+  $("parent").onclick=()=>askPin(()=>parent(),"おうちの人のページ");
+  window.scrollTo(0,0);
+}
+function editProfile(p,back){
+  view="edit";S=null;
+  const isNew=!p;p=p||{name:"",grade:5,color:COLORS[A().profiles.length%COLORS.length]};
+  let color=p.color;
+  app.innerHTML=`<div class="top"><button class="back" id="back">← もどる</button></div>
+  <h2 style="margin-top:6px">${isNew?"名前を登録する":"登録を変える"}</h2>
+  <form class="form" id="f">
+    <label>名前<input type="text" id="nm" maxlength="12" value="${esc(p.name)}" placeholder="例：お兄ちゃん、はな" autocomplete="off"></label>
+    <label>学年<select id="gr">${[1,2,3,4,5,6].map(g=>`<option value="${g}" ${g===p.grade?"selected":""}>${g}年生${TESTS.some(t=>t.grade===g)?"":"（まだ問題がありません）"}</option>`).join("")}</select></label>
+    <div><b style="font-size:15px">色</b><div class="colors">${COLORS.map(c=>`<button type="button" data-c="${c}" style="background:${c}" aria-pressed="${c===color}" aria-label="色"></button>`).join("")}</div></div>
+    <span class="err" id="er"></span>
+    <div class="acts" style="margin:0"><button class="btn main">${isNew?"登録する":"保存する"}</button></div>
+  </form>`;
+  $("back").onclick=back||who;
+  app.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{color=b.dataset.c;app.querySelectorAll("[data-c]").forEach(x=>x.setAttribute("aria-pressed",x===b))});
+  $("f").onsubmit=e=>{e.preventDefault();const nm=$("nm").value.trim();if(!nm){$("er").textContent="名前を入れてください";return}
+    const keys=["app"];
+    if(isNew){const id="u"+Date.now();A().profiles.push({id,name:nm,grade:+$("gr").value,color});kidDoc(id);keys.push("p:"+id)}
+    else{p.name=nm;p.grade=+$("gr").value;p.color=color}
+    commit(keys,[logRow("登録",isNew?"名前を登録":"登録を変更","",nm)]);(back||who)();};
+}
+
+/* ---------- ホーム ---------- */
+const myTests=()=>TESTS.filter(t=>t.grade===P.grade);
+const myActive=()=>myTests().filter(active);
+const weak=()=>new Set(D.weak);
+function todayFree(){if(!D.free||D.free.date!==dkey())D.free={date:dkey(),pass:{},rewards:{},bonus:false};return D.free}
+function tprog(t){const F=todayFree(),n=t.units.length,done=t.units.filter(u=>F.pass[u.key]).length;F.rewards[t.id]=F.rewards[t.id]||[0,0];return{n,done,r:F.rewards[t.id]}}
+function todayDay(){
+  const k=dkey();
+  if(!D.days[k]){
+    const pool10=myActive().flatMap(t=>t.items);
+    if(!pool10.length)return null;
+    const w=sh(D.weak.filter(id=>BYID[id]&&pool10.includes(BYID[id]))).slice(0,4);
+    const rest=sh(pool10.filter(q=>!w.includes(q.id))).sort((a,b)=>(D.seen[a.id]||0)-(D.seen[b.id]||0)).slice(0,10-w.length).map(q=>q.id);
+    D.days[k]={ids:sh([...w,...rest]),res:[],done:false,perfect:false};save();
+  }
+  return D.days[k];
+}
+const doneToday=t=>D.acts.filter(x=>x.task===t.id&&x.st!=="no"&&dkey(new Date(x.at))===dkey());
+function home(){
+  view="home";S=null;document.body.classList.remove("quiz");
+  const t=D.days[dkey()],done=t&&t.done,prog=t&&!t.done&&t.res.length?t.res.length:0;
+  const own=D.prizes.filter(p=>left(p)>0),mins=own.reduce((s,p)=>s+left(p),0);
+  const wait=D.acts.filter(x=>x.st==="wait");
+  const cal=[];for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=dkey(d),x=D.days[k];
+    const st=D.acts.filter(a=>a.st==="ok"&&dkey(new Date(a.at))===k).length;
+    cal.push(`<div class="${x&&x.done?(x.perfect?"pf":"ok"):""}${i===0?" now":""}">${d.getMonth()+1}/${d.getDate()}<b>${x&&x.done?(x.perfect?"★":"○"):"・"}</b>${st?`<span style="font-size:11px">やること${st}</span>`:""}</div>`)}
+  app.innerHTML=`
+  <div class="starbox">
+    <div><div class="lbl" style="font-weight:700;color:var(--soft)">あつめた★</div><div class="n"><i></i>${D.stars}<small>こ</small></div></div>
+    <div class="side">
+      <button class="btn y" id="gacha" ${D.stars>=D.cfg.cost?"":"disabled"}>ガチャ（★${D.cfg.cost}）</button>
+      <button class="btn" id="shop">交換所</button>
+      <button class="btn" id="mine">持っている券 ${mins}分</button>
+    </div>
+    ${wait.length?`<div class="sub">おうちの人の確認まち：${wait.length}件（★${wait.reduce((s,x)=>s+x.stars,0)}）</div>`:""}
+  </div>
+  <h2>今日のやること</h2>
+  <div class="tasks">${D.tasks.map(tk=>{const dn=doneToday(tk),ok=dn.filter(x=>x.st==="ok").length,wt=dn.filter(x=>x.st==="wait").length,lock=tk.freq==="daily"&&dn.length>0;
+    return `<div class="task${lock?(ok?" done":" wait"):""}"><span><b>${esc(tk.name)}</b><span class="meta">★${tk.stars} ・ ${tk.freq==="daily"?"1日1回":"何回でも"}</span>${ok||wt?`<br><span class="st ${wt?"wait":"ok"}">${ok?`今日 ${ok}回 OK`:""}${ok&&wt?" ・ ":""}${wt?`確認まち ${wt}`:""}</span>`:""}</span>
+    <button class="btn s main" data-tk="${esc(tk.id)}" ${lock?"disabled":""}>${lock?(ok?"できた！":"確認まち"):"おわった！"}</button></div>`}).join("")||`<p class="note">おうちの人が「やること」を決めると、ここに出ます。</p>`}</div>
+  <h2>勉強</h2>
+  <div class="study">
+    <section class="today${done?" done":""}">
+      <div class="tt"><b>今日の10問</b><span class="st">${done?`クリア！ ${t.res.filter(Boolean).length}/${t.ids.length}問正解`:prog?`${prog}/${t.ids.length}問まで進んでいるよ`:myActive().length?`クリアで★${D.cfg.st.daily}`:""}</span></div>
+      ${done?`<span class="st">また明日ね</span>`:myActive().length?`<button class="btn main" id="daily" style="min-height:52px;font-size:19px">${prog?"つづきから":"はじめる"}</button>`:`<span class="st">いまのテストがありません</span>`}
+    </section>
+    <section class="today" style="border-color:var(--line);background:var(--paper)">
+      <div class="tt"><b>自由れんしゅう</b></div>
+      <span class="st">セットで${D.cfg.bonusMin}問以上正解なら★${D.cfg.st.bonus}（1日1回）</span>
+      <button class="btn" id="free" style="min-height:52px;font-size:19px">えらぶ</button>
+    </section>
+  </div>
+  <div class="cal" aria-label="この1週間">${cal.join("")}</div>
+  <div class="foot"><span class="note" style="margin:0">記録はおうちのスプレッドシートに保存されます。</span><button class="btn s" id="parent">おうちの人</button></div>`;
+  if($("daily"))$("daily").onclick=()=>start("daily");
+  $("free").onclick=study;$("gacha").onclick=gacha;$("shop").onclick=shop;$("mine").onclick=mine;
+  $("parent").onclick=()=>askPin(()=>parent(P.id),"おうちの人のページ");
+  app.querySelectorAll("[data-tk]").forEach(b=>b.onclick=()=>taskDone(D.tasks.find(x=>x.id===b.dataset.tk)));
+  window.scrollTo(0,0);
+}
+function taskDone(tk){
+  const ov=document.createElement("div");ov.className="ov";
+  ov.innerHTML=`<form class="dlg"><b>「${esc(tk.name)}」おわった？</b><span class="note" style="margin:0">おうちの人がOKすると★${tk.stars}もらえるよ。</span>
+  ${A().pin?`<span class="note" style="margin:0">おうちの人がいっしょなら、いま暗証番号を入れてOK</span><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="暗証番号">`:""}
+  <span class="err" id="err"></span>
+  <div class="acts" style="margin:0;flex-direction:column">${A().pin?`<button class="btn main">いまOKする</button>`:""}<button type="button" class="btn y" id="later">あとでOKしてもらう</button><button type="button" class="btn" id="cx">やめる</button></div></form>`;
+  document.body.appendChild(ov);
+  const add=st=>{const a={id:"a"+Date.now(),task:tk.id,name:tk.name,stars:tk.stars,at:Date.now(),st};D.acts.unshift(a);D.acts=D.acts.slice(0,300);
+    const logs=[logRow("やること",tk.name+(st==="ok"?"（その場でOK）":"（確認まち）"),st==="ok"?tk.stars:0)];
+    if(st==="ok"){a.okAt=Date.now();logs[0]=addStars(tk.stars,"やること",tk.name+"（その場でOK）")}
+    save();commit([myKey()],logs);ov.remove();home();toast(st==="ok"?`★${tk.stars}もらったよ！`:"おうちの人の確認まちに入れたよ");};
+  ov.querySelector("#cx").onclick=()=>ov.remove();
+  ov.querySelector("#later").onclick=()=>add("wait");
+  ov.querySelector("form").onsubmit=e=>{e.preventDefault();const v=ov.querySelector("#pin").value.trim();if(v!==A().pin){ov.querySelector("#err").textContent="番号がちがいます";return}add("ok")};
+}
+
+/* ---------- 自由れんしゅう ---------- */
+function study(){
+  view="study";S=null;document.body.classList.remove("quiz");
+  const act=myActive(),old=myTests().filter(x=>!active(x)),F=todayFree();
+  const wk=ALL.filter(q=>weak().has(q.id)&&myTests().some(x=>x.id===q.tid));
+  const setBtns=ts=>ts.map(x=>{const pr=tprog(x);return `<h3>${esc(x.name)}</h3><div class="rw"><div class="rwbar"><i style="width:${pr.done/pr.n*100}%"></i><b style="left:50%"></b></div><span>今日 ${pr.done}/${pr.n}こクリア　半分で★${D.cfg.st.half}${pr.r[0]?"（もらった）":""}・全部で★${D.cfg.st.all}${pr.r[1]?"（もらった）":""}</span></div><div class="sets">${x.units.map(u=>`<button class="set${F.pass[u.key]?" pass":""}" data-u="${esc(u.key)}"><b>${esc(u.title)}</b><span>${u.sub}</span>${F.pass[u.key]?`<span class="best">✓ 今日クリア${D.best[u.key]!=null?` ・ さいこう ${D.best[u.key]}/${u.items.length}`:""}</span>`:D.best[u.key]!=null?`<span class="best" style="color:var(--soft)">さいこう ${D.best[u.key]}/${u.items.length}</span>`:""}</button>`).join("")}</div>`}).join("");
+  app.innerHTML=`<div class="top"><button class="back" id="back">← もどる</button></div>
+  <h2 style="margin-top:6px">自由れんしゅう</h2>
+  <div class="opts">
+    <div class="seg" role="group" aria-label="れんしゅう方法">
+      <button data-mode="pick" aria-pressed="${D.opt.mode==="pick"}">漢字をえらぶ</button>
+      <button data-mode="write" aria-pressed="${D.opt.mode==="write"}">紙に書く</button>
+    </div>
+    <label class="ck"><input type="checkbox" id="o-furi" ${D.opt.furi?"checked":""}>ふりがな</label>
+    <label class="ck"><input type="checkbox" id="o-shuf" ${D.opt.shuf?"checked":""}>じゅんばんをまぜる</label>
+  </div>
+  <p class="note">セットで${D.cfg.bonusMin}問以上正解すると★${D.cfg.st.bonus}（1日1回）。${D.cfg.pass}%以上正解でセットは「クリア」。今日のうちに半分クリアで★${D.cfg.st.half}、全部クリアでさらに★${D.cfg.st.all}。クリアは毎日0時にリセットされます。${D.cfg.writeOK?"":"<br>★がもらえるのは「漢字をえらぶ」のときだけです。"}</p>
+  <div class="sets">
+    ${act.length?`<button class="set hot" data-u="rand"><b>ランダム10問</b><span>いまのテストから（★なし）</span></button>`:""}
+    ${wk.length?`<button class="set hot" data-u="weak"><b>にがてな問題</b><span>${wk.length}問（★なし）</span></button>`:""}
+  </div>
+  ${setBtns(act)}
+  ${old.length?`<details class="old"><summary>おわったテスト（${old.length}）</summary>${setBtns(old)}</details>`:""}
+  ${myTests().length?"":`<p class="note">${P.grade}年生の問題はまだありません。</p>`}`;
+  $("back").onclick=home;
+  app.querySelectorAll("[data-mode]").forEach(b=>b.onclick=()=>{D.opt.mode=b.dataset.mode;save();study()});
+  $("o-furi").onchange=e=>{D.opt.furi=e.target.checked;save()};
+  $("o-shuf").onchange=e=>{D.opt.shuf=e.target.checked;save()};
+  app.querySelectorAll("[data-u]").forEach(b=>b.onclick=()=>start(b.dataset.u));
+  window.scrollTo(0,0);
+}
+
+function pool(q){
+  if(q.t==="o")return sh(q.opts);
+  const t=TBYID[q.tid],p=new Set(q.ans);
+  q.ans.forEach(c=>{for(const x of (LOOK[c]||""))if(p.size<9)p.add(x)});
+  for(const c of sh(t.items.filter(x=>x.gid===q.gid&&x.t==="k").flatMap(x=>x.ans))){if(p.size>=15)break;p.add(c)}
+  for(const c of sh(t.chars)){if(p.size>=20)break;p.add(c)}
+  return sh([...p]);
+}
+
+
+/* ---------- quiz ---------- */
+const mode=()=>S&&S.key==="daily"?"pick":D.opt.mode;
+function start(key,items){
+  let title,i=0,res=[];
+  if(key==="daily"){const t=todayDay();if(!t)return home();items=t.ids.map(id=>BYID[id]).filter(Boolean);res=t.res.slice(0,items.length);i=res.length;title="今日の10問"}
+  else if(!items){
+    if(key==="rand"){items=sh(myActive().flatMap(t=>t.items)).slice(0,10);title="ランダム10問"}
+    else if(key==="weak"){items=sh(ALL.filter(q=>weak().has(q.id)&&myTests().some(x=>x.id===q.tid))).slice(0,10);title="にがてな問題"}
+    else{const u=myTests().flatMap(t=>t.units).find(x=>x.key===key);if(!u)return home();items=D.opt.shuf?sh(u.items):u.items.slice();title=u.title+"（"+u.sub+"）"}
+  }else title="まちがえた問題";
+  S={key,title,items,i,res,fill:[],tiles:[],done:false,shown:false,mode:key==="daily"?"pick":D.opt.mode};
+  view="quiz";document.body.classList.add("quiz");window.scrollTo(0,0);
+  if(S.i>=S.items.length)return result();
+  ask();
+}
+function ask(){const q=S.items[S.i];S.fill=q.ans.map(()=>null);S.done=false;S.shown=false;S.tiles=mode()==="pick"?pool(q):[];draw()}
+function slotText(q,k){const M=mode();
+  if(M==="pick"){if(S.done)return S.fill[k]||"";return S.fill[k]!=null?S.tiles[S.fill[k]]:""}
+  return S.shown?q.ans[k]:"";}
+function slotCls(q,k){const M=mode(),cur=S.fill.indexOf(null);
+  if(M==="pick"){if(S.done)return S.fill[k]===q.ans[k]?" ok":" ng";return k===cur?" cur":""}
+  return S.shown?" ok":"";}
+function sentence(q){
+  const furi=S.key==="daily"||D.opt.furi||S.done||S.shown;
+  let body;
+  if(q.t==="k")body=`${esc(q.pre)}<span class="blank"><span class="rb">${furi?esc(q.yomi):""}</span><span class="boxes">${q.ans.map((c,k)=>`<span class="box k${slotCls(q,k)}" data-b="${k}">${esc(slotText(q,k))}</span>`).join("")}</span></span>${esc(q.post)}`;
+  else body=`${esc(q.pre)}<span class="ul">${esc(q.yomi)}</span>${esc(q.post)}<br><span class="paren">（<span class="in${slotCls(q,0)}" data-b="0">${esc(slotText(q,0))}</span>）</span>`;
+  return q.v?`<div class="vt"><div class="sent k">${body}</div></div>`:`<div class="sent k">${body}</div>`;
+}
+function draw(){
+  const q=S.items[S.i],M=mode();
+  const cur=S.fill.indexOf(null);
+  const dots=S.items.length<=10?`<div class="dots">${S.items.map((_,k)=>`<i class="${k<S.res.length?(S.res[k]?"ok":"ng"):""}${k===S.i?" now":""}"></i>`).join("")}</div>`:`<b style="color:var(--or)">${S.i+1} / ${S.items.length}</b>`;
+  let fb="",acts="",tray="";
+  const right=S.done&&S.fill.every((f,k)=>f===q.ans[k]);
+  if(M==="pick"){
+    if(S.done){
+      fb=`<div class="fb ${right?"ok":"ng"} pop">${right?"せいかい！":verdict(q)+"　正しくは"} <span class="ans">${esc(q.word)}</span><span class="yomi">${q.t==="k"?esc(q.yomi):""}</span></div>`;
+      acts=`<button class="btn main" id="next">${S.i<S.items.length-1?"つぎの問題へ":"けっかを見る"}</button>`;
+    }else{
+      fb=q.t==="o"?`<p class="wnote">線の言葉を、正しい漢字と送りがなでえらぼう。</p>`:"";
+      acts=`<button class="btn" id="del">${q.ans.length>1?"1文字けす":"けす"}</button><button class="btn main" id="chk" ${cur!==-1?"disabled":""}>こたえあわせ</button>`;
+    }
+    const used=new Set(S.done?[]:S.fill.filter(x=>x!=null));
+    tray=`<div class="tray${q.t==="o"?" w":""}">${S.tiles.map((c,k)=>{const h=S.done&&(q.t==="o"?c===q.word:q.ans.includes(c));return `<button class="tile${used.has(k)?" used":""}${h?" hint":""}" data-t="${k}" ${S.done||used.has(k)?"disabled":""}>${esc(c)}</button>`}).join("")}</div>`;
+  }else{
+    if(!S.shown){fb=`<p class="wnote">${q.t==="o"?"線の言葉を、漢字と送りがなでノートに書こう。":"ノートや紙にこの漢字を書いてから、こたえを見よう。"}</p>`;acts=`<button class="btn main" id="show">こたえを見る</button>`}
+    else{fb=`<p class="wnote">書いた漢字はあっていたかな？ 形もよく見てみよう。</p>`;acts=`<button class="btn g" id="ok">あっていた ○</button><button class="btn r" id="ng">まちがえた ×</button>`}
+  }
+  app.innerHTML=`
+  <div class="top"><button class="back" id="back">← もどる</button>${dots}</div>
+  <div class="card">
+    <span class="qno">${S.i+1}</span><span class="qset">${esc(S.title)}${["rand","weak","retry","daily"].includes(S.key)?" ・ "+esc(q.gname):""}</span>
+    ${sentence(q)}
+    ${fb}
+  </div>
+  <div class="acts">${acts}</div>
+  ${tray}`;
+  const $=id=>app.querySelector("#"+id);
+  $("back").onclick=home;
+  app.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{let k=S.fill.indexOf(null);if(k<0){if(q.ans.length===1)k=0;else return}S.fill[k]=+b.dataset.t;draw()});
+  if(M==="pick"&&!S.done)app.querySelectorAll("[data-b]").forEach(b=>b.onclick=()=>{const k=+b.dataset.b;if(S.fill[k]!=null){S.fill[k]=null;draw()}});
+  if($("del"))$("del").onclick=()=>{for(let k=S.fill.length-1;k>=0;k--)if(S.fill[k]!=null){S.fill[k]=null;break}draw()};
+  if($("chk"))$("chk").onclick=()=>{S.done=true;S.fill=S.fill.map(f=>S.tiles[f]);const ok=S.fill.every((f,k)=>f===q.ans[k]);mark(q,ok);draw()};
+  if($("next"))$("next").onclick=next;
+  if($("show"))$("show").onclick=()=>{S.shown=true;draw()};
+  if($("ok"))$("ok").onclick=()=>{mark(q,true);next()};
+  if($("ng"))$("ng").onclick=()=>{mark(q,false);next()};
+}
+function mark(q,ok){
+  S.res.push(ok);
+  const w=weak();if(ok)w.delete(q.id);else w.add(q.id);D.weak=[...w];
+  D.seen[q.id]=(D.seen[q.id]||0)+1;
+  if(S.key==="daily"){const t=D.days[dkey()];if(t)t.res=S.res.slice()}
+  save();
+}
+/* 1問ごとのひとこと：どれくらい近かったかで分ける */
+function verdict(q){
+  const got=S.fill,ans=q.ans;
+  const look=(a,b)=>a&&b&&((LOOK[a]||"").includes(b)||(LOOK[b]||"").includes(a));
+  if(q.t==="o"){const g=got[0]||"";
+    if(g[0]===q.word[0])return "おしい！ 漢字は合っているよ。送りがなをよく見よう。";
+    if(look(g[0],q.word[0]))return "おしい！ 形のにている漢字だね。";
+    return "ざんねん！ 漢字がちがうよ。";}
+  const k=ans.filter((c,i)=>got[i]===c).length;
+  if(k>0)return `おしい！ ${ans.length}文字のうち${k}文字は合っているよ。`;
+  if(ans.some((c,i)=>look(c,got[i])))return "おしい！ 形のにている漢字だね。";
+  return "ざんねん！ ちがう漢字だよ。";
+}
+/* 終わったときのひとこと：点数で6段階 */
+function scoreMsg(n,t){
+  if(n===t)return "ぜんもん正解！ すごい！ この調子でいこう。";
+  if(t-n===1)return "おしい！ あと1問でぜんもん正解。まちがえた1問をもう一度見ておこう。";
+  if(n>=t*.7)return "よくできました！ まちがえた問題をもう一度たしかめよう。";
+  if(n>=t*.4)return "半分くらいできたね。まちがえた問題を見なおして、もう一回ちょうせんしよう。";
+  if(n>0)return "まだまだこれから。答えをよく見て、少しずつおぼえていこう。";
+  return "今日はむずかしかったね。まずは答えをじっくり見て、もう一度やってみよう。";
+}
+function next(){if(S.i<S.items.length-1){S.i++;ask()}else result()}
+
+function result(){
+  view="result";document.body.classList.remove("quiz");
+  const n=S.res.filter(Boolean).length,t=S.items.length;
+  let gift="";const logs=[];
+  if(S.key==="daily"){
+    const day=D.days[dkey()];
+    if(day&&!day.done){
+      day.done=true;day.perfect=n===t;day.at=Date.now();
+      logs.push(addStars(D.cfg.st.daily,"勉強",`今日の10問クリア（${n}/${t}）`));
+      gift=`<div class="gift pop">今日の10問クリア！ ★${D.cfg.st.daily}ゲット！<small>また明日やろうね。</small></div>`;
+    }
+  }else if(!["rand","weak","retry"].includes(S.key)){D.best[S.key]=Math.max(D.best[S.key]??0,n);
+    const tst0=myTests().find(x=>x.units.some(u=>u.key===S.key));
+    const noRw=tst0&&S.mode==="write"&&!D.cfg.writeOK;const tst=noRw?null:tst0;
+    const F=todayFree();const lines=[];
+    if(noRw)gift=`<div class="gift" style="border-color:var(--line);background:var(--paper)">「紙に書く」は自分で○をつけるので、★はもらえないよ。★は「漢字をえらぶ」でちょうせんしよう。</div>`;
+    if(tst&&n>=D.cfg.bonusMin&&!F.bonus){F.bonus=true;D.bonusLog[dkey()]=1;logs.push(addStars(D.cfg.st.bonus,"勉強",`セットで${n}問正解`));lines.push(`${D.cfg.bonusMin}問以上正解！ ★${D.cfg.st.bonus}ゲット！`)}
+    if(tst&&n*100>=t*D.cfg.pass){
+      const first=!F.pass[S.key];F.pass[S.key]=true;
+      const pr=tprog(tst),half=Math.ceil(pr.n/2);
+      if(first)lines.push(`このセットをクリア！（今日 ${pr.done}/${pr.n}）`);
+      if(pr.done>=half&&!pr.r[0]){pr.r[0]=1;logs.push(addStars(D.cfg.st.half,"勉強",`${tst.name} 半分クリア`));lines.push(`半分クリア！ ★${D.cfg.st.half}ゲット！`)}
+      if(pr.done>=pr.n&&!pr.r[1]){pr.r[1]=1;logs.push(addStars(D.cfg.st.all,"勉強",`${tst.name} 全部クリア`));lines.push(`全部クリア！ ★${D.cfg.st.all}ゲット！`)}
+    }else if(tst)lines.push(`${D.cfg.pass}%以上正解でこのセットはクリアになるよ。`);
+    if(lines.length)gift+=`<div class="gift pop">${lines.join("<br>")}</div>`;
+  }
+  if(logs.length)commit([myKey()],logs);else save();
+  const wrong=S.items.filter((_,k)=>!S.res[k]);
+  app.innerHTML=`
+  <div class="top"><button class="back" id="back">← もどる</button></div>
+  <div class="score"><b>${n}</b><span>/ ${t} 問 正解</span></div>
+  <p class="msg">${scoreMsg(n,t)}</p>
+  ${gift}
+  <ul class="rl">${S.items.map((q,k)=>`<li><span class="m ${S.res[k]?"ok":"ng"}">${S.res[k]?"○":"×"}</span><span class="s">${esc(q.pre)}${q.t==="k"?`<em>${esc(q.word)}</em>`:`${esc(q.yomi)}`}${esc(q.post)}${q.t==="o"?` → <em>${esc(q.word)}</em>`:""}</span><span class="y">${q.t==="k"?esc(q.yomi):""}</span></li>`).join("")}</ul>
+  <div class="acts">
+    ${D.stars>=D.cfg.cost?`<button class="btn y" id="gacha">ガチャをひく（★${D.cfg.cost}）</button>`:""}
+    ${wrong.length?`<button class="btn main" id="retry">まちがえた ${wrong.length}問をもう一度</button>`:""}
+    ${!["retry","weak","daily"].includes(S.key)?`<button class="btn" id="again">同じ問題をもう一度</button>`:""}
+    <button class="btn" id="home">はじめの画面へ</button>
+  </div>`;
+  const key=S.key;
+  $("back").onclick=home;$("home").onclick=home;
+  if($("gacha"))$("gacha").onclick=gacha;
+  if($("retry"))$("retry").onclick=()=>start("retry",sh(wrong));
+  if($("again"))$("again").onclick=()=>start(key);
+  window.scrollTo(0,0);
+}
+
+/* ---------- ガチャ ---------- */
+const CAP=["#ff6b6b","#ffc928","#4fb3ff","#6dd47e","#ff9f43","#c38cff"];
+function machine(color){
+  let r=7,balls="";
+  const pos=[[150,95],[118,108],[182,108],[100,140],[140,135],[180,140],[205,128],[124,165],[166,168],[200,160],[96,170],[150,190],[180,192],[118,192]];
+  pos.forEach(([x,y],i)=>{const c=CAP[(i*r)%CAP.length];r+=3;balls+=`<g><circle cx="${x}" cy="${y}" r="17" fill="${c}"/><path d="M${x-17} ${y} a17 17 0 0 0 34 0z" fill="#fff" opacity=".55"/><circle cx="${x-6}" cy="${y-7}" r="4" fill="#fff" opacity=".7"/></g>`});
+  return `<svg viewBox="0 0 300 400" preserveAspectRatio="xMidYMid meet" role="img" aria-label="ガチャのマシーン">
+  <ellipse cx="150" cy="388" rx="110" ry="10" fill="var(--line)"/>
+  <rect x="60" y="215" width="180" height="170" rx="18" fill="var(--or)"/>
+  <rect x="60" y="215" width="180" height="22" fill="#000" opacity=".18"/>
+  <circle cx="150" cy="140" r="98" fill="var(--paper)" stroke="var(--ink)" stroke-width="5"/>
+  <g class="balls">${balls}</g>
+  <path d="M85 75 a98 98 0 0 1 50 -30" stroke="#fff" stroke-width="10" fill="none" stroke-linecap="round" opacity=".8"/>
+  <rect x="98" y="262" width="104" height="40" rx="8" fill="#fff" opacity=".95"/>
+  <text x="150" y="290" text-anchor="middle" font-size="22" font-weight="900" fill="var(--or)" font-family="Zen Maru Gothic">ガチャ</text>
+  <g class="handle"><circle cx="150" cy="335" r="26" fill="#fff" stroke="var(--ink)" stroke-width="4"/><rect x="144" y="311" width="12" height="48" rx="6" fill="var(--ink)"/></g>
+  <rect x="196" y="320" width="34" height="40" rx="6" fill="var(--ink)" opacity=".85"/>
+  <g class="drop"><circle cx="213" cy="342" r="14" fill="${color}"/><path d="M199 342 a14 14 0 0 0 28 0z" fill="#fff" opacity=".6"/></g>
+  </svg>`;
+}
+function draw1(){
+  const [p1,p2,p3]=D.cfg.p;let r;
+  if(D.lose>=3&&p1+p2+p3>0){const s=p1+p2+p3,x=Math.random()*s;r=x<p1?1:x<p1+p2?2:3}
+  else{const x=Math.random()*100;r=x<p1?1:x<p1+p2?2:x<p1+p2+p3?3:0}
+  D.lose=r?0:D.lose+1;return r;
+}
+function gacha(){
+  view="gacha";S=null;document.body.classList.remove("quiz");
+  const c=D.cfg,odds=`1等 +${c.m[0]}分（${c.p[0]}%）・2等 +${c.m[1]}分（${c.p[1]}%）・3等 +${c.m[2]}分（${c.p[2]}%）・はずれ（${Math.max(0,100-c.p.reduce((a,b)=>a+b,0))}%）`;
+  const can=()=>D.stars>=c.cost;
+  app.innerHTML=`
+  <div class="top"><button class="back" id="back">← もどる</button></div>
+  <div class="ginfo"><span>★${D.stars}こ（1回 ★${c.cost}）</span><span>${D.lose>=3?"つぎは3等以上が出るよ！":D.lose?`はずれ ${D.lose}回つづき（3回で次は必ず当たり）`:""}</span></div>
+  <div class="gfig" id="fig">${machine(CAP[0])}</div>
+  <div id="out"></div>
+  <div class="acts"><button class="btn y" id="turn" style="min-height:58px;font-size:22px" ${can()?"":"disabled"}>${can()?`★${c.cost}つかって まわす`:"★がたりないよ"}</button></div>
+  <p class="odds">${odds}</p>`;
+  $("back").onclick=home;
+  $("turn").onclick=()=>{
+    if(!can())return;
+    const r=draw1();const logs=[addStars(-c.cost,"ガチャ",r?`${RANK[r]} ＋${c.m[r-1]}分`:"はずれ")];
+    if(r)give(c.m[r-1],r);
+    commit([myKey()],logs);
+    const col=r===1?"#ffc928":r===2?"#ff6b6b":r===3?"#6dd47e":"#b9b0a6";
+    $("fig").innerHTML=machine(col);$("turn").disabled=true;$("out").innerHTML="";
+    const reduce=matchMedia("(prefers-reduced-motion: reduce)").matches;
+    requestAnimationFrame(()=>$("fig").classList.add("spin"));
+    setTimeout(()=>{
+      $("out").innerHTML=`<div class="prize r${r} pop"><span class="rk">${RANK[r]}</span><span class="mm">${r?`＋${c.m[r-1]}分の時間券`:"ざんねん… また★をあつめよう"}</span>${r?`<span class="note" style="margin:0">「持っている券」にしまったよ</span>`:""}</div>`;
+      const b=$("turn");b.disabled=!can();b.textContent=can()?`もう1回（★${D.stars}こ）`:"★がたりないよ";b.onclick=gacha;
+      $("out").scrollIntoView({behavior:"smooth",block:"nearest"});
+    },reduce?200:2400);
+  };
+  window.scrollTo(0,0);
+}
+function shop(){
+  view="shop";S=null;document.body.classList.remove("quiz");
+  app.innerHTML=`<div class="top"><button class="back" id="back">← もどる</button></div>
+  <h2 style="margin-top:6px">交換所　★${D.stars}こ</h2>
+  <p class="note">★を、かならず時間券にかえられるよ。ガチャよりも確実だけど、大当たりはないよ。</p>
+  <div class="shop">${D.cfg.shop.map(([cost,min],i)=>`<button data-s="${i}" ${D.stars>=cost?"":"disabled"}><b>＋${min}分</b><span>★${cost}</span></button>`).join("")}</div>
+  <div id="sq"></div>`;
+  $("back").onclick=home;
+  app.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{const [cost,min]=D.cfg.shop[+b.dataset.s];
+    $("sq").innerHTML=`<div class="gift" style="margin-top:14px">★${cost}を ＋${min}分の券にかえる？<div class="acts"><button class="btn" id="sn">やめる</button><button class="btn main" id="sy">かえる</button></div></div>`;
+    $("sn").onclick=()=>$("sq").innerHTML="";
+    $("sy").onclick=()=>{if(D.stars<cost)return;const l=addStars(-cost,"交換所",`＋${min}分の券と交換`);give(min,6);commit([myKey()],[l]);toast(`＋${min}分の券をもらったよ！`);shop()}});
+  window.scrollTo(0,0);
+}
+
+/* ---------- 持っている券 ---------- */
+function mine(){
+  view="mine";S=null;document.body.classList.remove("quiz");
+  const list=D.prizes.filter(p=>p.rank>0).sort((x,y)=>(left(y)>0)-(left(x)>0)||y.at-x.at),own=list.filter(p=>left(p)>0);
+  const usesTxt=p=>(p.uses||[]).map(u=>`${tshow(u.at)} ${esc(u.to)} ${u.min}分`).join("、");
+  app.innerHTML=`
+  <div class="top"><button class="back" id="back">← もどる</button></div>
+  <h2 style="margin-top:6px">持っている券　のこり${own.reduce((s,p)=>s+left(p),0)}分</h2>
+  <p class="note">ゲーム・iPad・アマプラなどに分けて使えるよ。つかうときは、おうちの人に暗証番号を入れてもらってね。</p>
+  ${list.length?`<ul class="pl">${list.slice(0,60).map(p=>{const l=left(p);return `<li class="${l?"":"used"}"><span class="tk">${l===p.min?"＋"+p.min:"のこり"+l}分</span><span><b>${RANK[p.rank]||"券"}${p.note?" ・ "+esc(p.note):""}</b>${l&&l<p.min?`<span class="d">（${p.min}分のうち）</span>`:""}<br><span class="d">${tshow(p.at)}にもらった${usesTxt(p)?" ・ 使った："+usesTxt(p):""}</span></span>${l?`<button class="btn s" data-use="${p.id}">つかう</button>`:`<span class="d">つかった</span>`}</li>`}).join("")}</ul>`:`<p class="note">まだ券はないよ。★をあつめてガチャや交換所で手に入れよう。</p>`}`;
+  $("back").onclick=home;
+  app.querySelectorAll("[data-use]").forEach(b=>b.onclick=()=>useTicket(D.prizes.find(x=>String(x.id)===b.dataset.use)));
+  window.scrollTo(0,0);
+}
+function useTicket(p){
+  const l=left(p),opts=[...new Set([5,10,15,20,30,45,60,90,120].filter(m=>m<l).concat([l]))];
+  let to=PURP()[0];
+  const ov=document.createElement("div");ov.className="ov";
+  ov.innerHTML=`<form class="dlg"><b>のこり${l}分の券をつかう</b>
+  <span class="note" style="margin:0">なにに使う？</span>
+  <div class="purp">${PURP().map((x,i)=>`<button type="button" data-to="${i}" aria-pressed="${i===0}">${esc(x)}</button>`).join("")}</div>
+  <span class="note" style="margin:0">何分使う？（のこりは あとで使えるよ）</span>
+  <select id="um">${opts.map(m=>`<option value="${m}" ${m===l?"selected":""}>${m}分${m===l?"（ぜんぶ）":""}</option>`).join("")}</select>
+  ${A().pin?`<span class="note" style="margin:0">おうちの人の暗証番号</span><input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="暗証番号">`:`<span class="err">先に「おうちの人」のページで暗証番号を決めてください。</span>`}
+  <span class="err" id="err"></span>
+  <div class="acts" style="margin:0"><button type="button" class="btn" id="cx">やめる</button><button class="btn main" ${A().pin?"":"disabled"}>つかう</button></div></form>`;
+  document.body.appendChild(ov);
+  ov.querySelectorAll("[data-to]").forEach(b=>b.onclick=()=>{to=PURP()[+b.dataset.to];ov.querySelectorAll("[data-to]").forEach(x=>x.setAttribute("aria-pressed",x===b))});
+  ov.querySelector("#cx").onclick=()=>ov.remove();
+  ov.querySelector("form").onsubmit=e=>{e.preventDefault();if(!A().pin)return;
+    const pin=ov.querySelector("#pin");if(pin.value.trim()!==A().pin){ov.querySelector("#err").textContent="番号がちがいます";pin.value="";return}
+    const m=Math.min(l,parseInt(ov.querySelector("#um").value)||l),at=Date.now();
+    p.uses=p.uses||[];if(p.used&&!p.uses.length)p.uses.push({at:p.used,min:p.min,to:"（前の記録）"});
+    p.uses.push({at,min:m,to});if(!left(p))p.used=at;
+    commit([myKey()],[logRow("券を使う",`${to} ${m}分`,"")]);ov.remove();mine();toast(`${to} ${m}分 いってらっしゃい！`)};
+}
+
+/* ---------- 暗証番号 ---------- */
+function askPin(ok,title,setNew){
+  const first=!A().pin||!!setNew;
+  const ov=document.createElement("div");ov.className="ov";
+  ov.innerHTML=`<form class="dlg"><b>${esc(title)}</b><span class="note" style="margin:0">${first?"おうちの人が4けたの暗証番号を決めてください。":"おうちの人の暗証番号を入れてください。"}</span>
+  <input id="pin" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="暗証番号">
+  ${first?`<input id="pin2" type="password" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="もう一度" placeholder="もう一度">`:""}
+  <span class="err" id="err"></span>
+  <div class="acts" style="margin:0"><button type="button" class="btn" id="cx">やめる</button><button class="btn main">OK</button></div></form>`;
+  document.body.appendChild(ov);
+  const f=ov.querySelector("form"),pin=ov.querySelector("#pin");pin.focus();
+  ov.querySelector("#cx").onclick=()=>ov.remove();
+  f.onsubmit=e=>{e.preventDefault();const v=pin.value.trim();
+    if(!/^\d{4}$/.test(v)){ov.querySelector("#err").textContent="4けたの数字を入れてください";return}
+    if(first){if(v!==ov.querySelector("#pin2").value.trim()){ov.querySelector("#err").textContent="2回目の数字がちがいます";return}A().pin=v;commit(["app"])}
+    else if(v!==A().pin){ov.querySelector("#err").textContent="番号がちがいます";pin.value="";return}
+    ov.remove();ok();};
+}
+
+/* ---------- 前のアプリの記録を移す ---------- */
+function convertOld(o){
+  /* 漢字れんしゅう（兄妹版）のバックアップ → 子どもごとのデータ */
+  const out=[];
+  const one=(name,grade,color,d)=>{const k=fixKid({});
+    k.prizes=(d.prizes||[]).filter(p=>p.rank>0).map(p=>Object.assign({uses:[]},p));
+    k.days=d.days||{};k.weak=d.weak||[];k.seen=d.seen||{};k.best=d.best||{};k.lose=d.lose||0;
+    if(d.opt)k.opt=Object.assign(k.opt,d.opt);
+    k.stars=(d.tickets||0)*k.cfg.cost;
+    out.push({name,grade,color,data:k,tickets:d.tickets||0});};
+  if(o&&Array.isArray(o.profiles))o.profiles.forEach(p=>one(p.name,p.grade,p.color,p.data||{}));
+  else if(o&&o.days&&Array.isArray(o.prizes)){
+    const mp=id=>"g5a:"+id,d={};
+    d.weak=(o.weak||[]).map(mp);d.seen=Object.fromEntries(Object.entries(o.seen||{}).map(([k,v])=>[mp(k),v]));
+    d.days=Object.fromEntries(Object.entries(o.days||{}).map(([k,x])=>[k,Object.assign({},x,{ids:(x.ids||[]).map(mp)})]));
+    d.prizes=o.prizes;d.tickets=o.tickets;d.lose=o.lose;one("5年生",5,COLORS[0],d)}
+  return {kids:out,pin:o&&o.pin,purposes:o&&o.purposes,status:o&&o.status};
+}
+
+/* ---------- おうちの人のページ ---------- */
+function parent(pid){
+  view="parent";S=null;document.body.classList.remove("quiz");
+  const a=A();const back=()=>{if(P)home();else who()};
+  const sel=a.profiles.find(p=>p.id===pid)||a.profiles[0];parent.sel=sel&&sel.id;
+  const allWait=a.profiles.flatMap(p=>kidDoc(p.id).acts.filter(x=>x.st==="wait").map(x=>({p,x})));
+  let kid="";
+  if(sel){
+    const d=kidDoc(sel.id),tot=d.prizes.filter(p=>p.rank>0);
+    const usedMin=tot.reduce((s,p)=>s+Math.min(p.min,spent(p)),0),ownMin=tot.reduce((s,p)=>s+left(p),0);
+    const by={};tot.forEach(p=>(p.uses||[]).forEach(u=>by[u.to]=(by[u.to]||0)+u.min));
+    const c=d.cfg;
+    kid=`
+    <div class="wallet">
+      <div class="pane"><span class="lbl">★</span><span class="big">${d.stars}<small>こ</small></span><span class="lbl">のこりの時間券 ${ownMin}分</span></div>
+      <div class="pane"><span class="lbl">これまでに使った時間</span><span class="big">${usedMin}<small>分</small></span><span class="lbl">${Object.keys(by).length?esc(Object.entries(by).map(([k,v])=>k+" "+v+"分").join("・")):"まだ使っていません"}</span></div>
+    </div>
+    <h3>★と時間券をわたす</h3>
+    <form class="pset" id="gs"><div class="prow"><span>★</span><input type="number" id="gsn" value="1" min="-99" max="99" inputmode="numeric"><button class="btn s main">★をわたす（マイナスでへらす）</button></div></form>
+    <form class="pset" id="gv" style="margin-top:8px">
+      <div class="prow"><span>時間券</span><select id="gvm">${[5,10,15,20,30,45,60,90,120].map(m=>`<option value="${m}" ${m===15?"selected":""}>${m}分</option>`).join("")}</select><select id="gvk"><option value="5">おうちの人から</option><option value="4">がんばり券</option></select></div>
+      <div class="prow"><span>メモ</span><input id="gvn" class="inp" maxlength="20" placeholder="例：お手伝い、前の分" style="grid-column:span 2"></div>
+      <div class="acts" style="margin:0"><button class="btn main">${esc(sel.name)}に時間券をわたす</button></div>
+    </form>
+    <h3>やること（★がもらえること）</h3>
+    <form id="tf">${d.tasks.map((t,i)=>`<div class="ted"><input data-tn="${i}" value="${esc(t.name)}" maxlength="16" aria-label="名前"><input data-ts="${i}" type="number" min="0" max="20" value="${t.stars}" inputmode="numeric" aria-label="★"><select data-tq="${i}"><option value="daily" ${t.freq==="daily"?"selected":""}>1日1回</option><option value="any" ${t.freq==="any"?"selected":""}>何回でも</option></select><button type="button" class="btn s r" data-td="${i}">けす</button></div>`).join("")}
+      <div class="acts" style="margin:0"><button type="button" class="btn" id="tadd">＋ やることを足す</button><button class="btn main">やることを保存</button></div><span class="note" id="tm"></span></form>
+    <h3>ごほうびの設定</h3>
+    <form class="pset" id="cf">
+      <div class="prow"><span>ガチャ</span><input type="number" id="cost" min="1" max="50" value="${c.cost}" inputmode="numeric"><span class="note" style="margin:0">★で1回</span></div>
+      <div class="prow"><span></span><span class="note" style="margin:0">出る確率（%）</span><span class="note" style="margin:0">のびる時間（分）</span></div>
+      ${[0,1,2].map(i=>`<div class="prow"><span>${i+1}等</span><input type="number" min="0" max="100" id="p${i}" value="${c.p[i]}" inputmode="numeric"><input type="number" min="0" max="240" id="m${i}" value="${c.m[i]}" inputmode="numeric"></div>`).join("")}
+      <div class="prow"><span></span><span class="note" style="margin:0">交換所 ★</span><span class="note" style="margin:0">→ 分</span></div>
+      ${[0,1,2].map(i=>`<div class="prow"><span>交換${i+1}</span><input type="number" min="1" max="99" id="sc${i}" value="${(c.shop[i]||[0,0])[0]}" inputmode="numeric"><input type="number" min="0" max="240" id="sm${i}" value="${(c.shop[i]||[0,0])[1]}" inputmode="numeric"></div>`).join("")}
+      <div class="prow"><span></span><span class="note" style="margin:0">勉強でもらえる★</span><span></span></div>
+      <div class="prow"><span>10問</span><input type="number" min="0" max="20" id="s_daily" value="${c.st.daily}" inputmode="numeric"><span class="note" style="margin:0">今日の10問クリア</span></div>
+      <div class="prow"><span>ボーナス</span><input type="number" min="0" max="20" id="s_bonus" value="${c.st.bonus}" inputmode="numeric"><span class="note" style="margin:0">セットで<input type="number" id="bm" min="1" max="10" value="${c.bonusMin}" style="width:3.4em;display:inline-block">問以上（1日1回）</span></div>
+      <div class="prow"><span>半分</span><input type="number" min="0" max="20" id="s_half" value="${c.st.half}" inputmode="numeric"><span class="note" style="margin:0">セットの半分クリア</span></div>
+      <div class="prow"><span>全部</span><input type="number" min="0" max="20" id="s_all" value="${c.st.all}" inputmode="numeric"><span class="note" style="margin:0">セットを全部クリア</span></div>
+      <div class="prow"><span>クリア</span><input type="number" min="0" max="100" id="ps" value="${c.pass}" inputmode="numeric"><span class="note" style="margin:0">%以上正解でセットクリア</span></div>
+      <label class="ck"><input type="checkbox" id="wok" ${c.writeOK?"checked":""}>「紙に書く」（自分で○をつける）でも★を出す</label>
+      <span class="note" id="cfm" style="margin:0">ガチャ1回で平均 ${(c.p[0]*c.m[0]+c.p[1]*c.m[1]+c.p[2]*c.m[2])/100}分</span>
+      <div class="acts" style="margin:0"><button class="btn main">設定を保存</button></div>
+    </form>
+    <h3>さいきんの記録</h3>
+    <div class="scroll"><table class="hist"><tbody>${[...d.acts.slice(0,15).map(x=>({at:x.at,t:`${esc(x.name)}（${x.st==="ok"?"OK":x.st==="no"?"ちがう":"確認まち"}）`,v:"★"+x.stars})),...d.prizes.slice(0,15).map(p=>({at:p.at,t:esc(RANK[p.rank]||"券")+(p.note?" ・ "+esc(p.note):""),v:p.rank?`＋${p.min}分`:""}))].sort((x,y)=>y.at-x.at).slice(0,20).map(r=>`<tr><td class="n">${tshow(r.at)}</td><td>${r.t}</td><td class="n">${r.v}</td></tr>`).join("")||`<tr><td>まだ記録はありません。</td></tr>`}</tbody></table></div>
+    <p class="note">すべての記録は、スプレッドシートの「記録」シートに1行ずつ入っています。</p>
+    <h3>登録</h3>
+    <div class="acts"><button class="btn" id="edp">名前・学年・色を変える</button><button class="btn r" id="delp">${esc(sel.name)}を消す</button></div>`;
+  }
+  app.innerHTML=`
+  <div class="top"><button class="back" id="back">← もどる</button></div>
+  <h2 style="margin-top:6px">おうちの人のページ</h2>
+  <h3>確認まち（${allWait.length}件）</h3>
+  ${allWait.length?`<div class="wait-list">${allWait.map(({p,x})=>`<div class="wrow"><span><b>${esc(p.name)}：${esc(x.name)}</b> ★${x.stars}<br><span class="d">${tshow(x.at)}</span></span><button class="btn s g" data-ok="${esc(p.id)}|${esc(x.id)}">OK</button><button class="btn s" data-no="${esc(p.id)}|${esc(x.id)}">ちがう</button></div>`).join("")}</div>${allWait.length>1?`<div class="acts" style="margin-top:0"><button class="btn g" id="okall">ぜんぶOK</button></div>`:""}`:`<p class="note">確認まちはありません。</p>`}
+  ${a.profiles.length?`<h2>子どもごと</h2><div class="ptabs">${a.profiles.map(p=>`<button style="--pc:${esc(p.color)}" data-sel="${esc(p.id)}" aria-pressed="${sel&&p.id===sel.id}">${esc(p.name)}</button>`).join("")}</div>${kid}`:`<p class="note">まだ名前が登録されていません。</p>`}
+  <h2>テスト</h2>
+  <p class="note" style="margin-top:0">「いま」のテストから今日の10問が出ます。テストが終わったら「おわりにする」を押してください。新しいテストは、Claudeにプリントの写真を送ると追加します。</p>
+  ${TESTS.map(t=>`<div class="trow"><span><b>${esc(t.name)}<span class="tag ${active(t)?"on":"off"}">${active(t)?"いま":"おわり"}</span></b><span class="note" style="margin:0">${t.grade}年生 ・ ${t.items.length}問</span></span><button class="btn s" data-tg="${t.id}">${active(t)?"おわりにする":"いまにもどす"}</button></div>`).join("")}
+  <h2>券の使いみち</h2>
+  <form class="pset" id="pp"><input id="ppv" class="inp" value="${esc(PURP().join("、"))}"><span class="note" style="margin:0">「、」で区切って入れてください（8こまで）。</span>
+  <div class="acts" style="margin:0"><button class="btn">使いみちを保存</button></div><span class="note" id="ppm" style="margin:0"></span></form>
+  <h2>前のアプリ（漢字れんしゅう）の記録を移す</h2>
+  <p class="note" style="margin-top:0">前のアプリで保存したバックアップのファイル（kanji-backup-日付.json）をえらぶと、名前が同じ子どもに記録を足します。ガチャ券は1枚につき★${a.profiles[0]?kidDoc(a.profiles[0].id).cfg.cost:3}こに、時間券はそのまま移ります。</p>
+  <input type="file" id="oldf" accept=".json,.txt,application/json,text/plain"><div id="oldm" class="note"></div>
+  <h2>この端末</h2>
+  <div class="acts"><button class="btn" id="chpin">暗証番号を変える</button><button class="btn" id="relink">家族コードを入れなおす</button></div>`;
+  $("back").onclick=back;
+  app.querySelectorAll("[data-sel]").forEach(b=>b.onclick=()=>parent(b.dataset.sel));
+  const judge=(pidx,ok)=>{const [p_,x_]=pidx.split("|");const p=a.profiles.find(z=>z.id===p_),d=kidDoc(p_),x=d.acts.find(z=>z.id===x_);if(!x||x.st!=="wait")return null;
+    x.st=ok?"ok":"no";x.okAt=Date.now();return ok?addStars(x.stars,"やること",x.name+"（あとでOK）",d,p.name):logRow("やること",x.name+"（ちがう）",0,p.name,d)};
+  app.querySelectorAll("[data-ok]").forEach(b=>b.onclick=()=>{const l=judge(b.dataset.ok,true);if(l)commit(["p:"+b.dataset.ok.split("|")[0]],[l]);parent(sel&&sel.id)});
+  app.querySelectorAll("[data-no]").forEach(b=>b.onclick=()=>{const l=judge(b.dataset.no,false);if(l)commit(["p:"+b.dataset.no.split("|")[0]],[l]);parent(sel&&sel.id)});
+  if($("okall"))$("okall").onclick=()=>{const keys=new Set(),logs=[];allWait.forEach(({p,x})=>{const l=judge(p.id+"|"+x.id,true);if(l){logs.push(l);keys.add("p:"+p.id)}});commit([...keys],logs);parent(sel&&sel.id)};
+  app.querySelectorAll("[data-tg]").forEach(b=>b.onclick=()=>{const t=TESTS.find(x=>x.id===b.dataset.tg);a.status[t.id]=active(t)?"off":"on";commit(["app"]);parent(sel&&sel.id)});
+  $("pp").onsubmit=e=>{e.preventDefault();const v=$("ppv").value.split(/[、,，]/).map(x=>x.trim()).filter(Boolean).slice(0,8);if(v.length){a.purposes=v;commit(["app"]);$("ppm").textContent="保存しました"}};
+  $("chpin").onclick=()=>askPin(()=>parent(sel&&sel.id),"新しい暗証番号",true);
+  $("relink").onclick=()=>{local.code="";saveLocal();setupScreen()};
+  $("oldf").onchange=e=>{const f=e.target.files&&e.target.files[0];if(!f)return;const r=new FileReader();r.onload=()=>{
+    try{let txt=String(r.result).trim();const o=JSON.parse(txt.startsWith("{")?txt:decodeURIComponent(escape(atob(txt))));const cv=convertOld(o);
+      if(!cv.kids.length)throw 0;
+      $("oldm").innerHTML=`${cv.kids.map(k=>`${esc(k.name)}（ガチャ券${k.tickets}枚→★${k.data.stars}、時間券${k.data.prizes.filter(p=>left(p)>0).length}枚）`).join("、")} が入っています。 <button class="btn s main" id="oldgo">この記録を足す</button>`;
+      $("oldgo").onclick=()=>{const keys=["app"],logs=[];
+        cv.kids.forEach(k=>{let p=a.profiles.find(z=>z.name===k.name);
+          if(!p){p={id:"u"+Date.now()+Math.random().toString(36).slice(2,6),name:k.name,grade:k.grade||5,color:k.color||COLORS[a.profiles.length%COLORS.length]};a.profiles.push(p)}
+          const d=kidDoc(p.id);d.stars+=k.data.stars;
+          k.data.prizes.forEach(x=>{if(!d.prizes.some(y=>y.id===x.id))d.prizes.push(x)});d.prizes.sort((x,y)=>y.at-x.at);
+          for(const dk in k.data.days)if(!d.days[dk])d.days[dk]=k.data.days[dk];
+          d.weak=[...new Set([...d.weak,...k.data.weak])];
+          for(const q in k.data.seen)d.seen[q]=Math.max(d.seen[q]||0,k.data.seen[q]);
+          for(const q in k.data.best)d.best[q]=Math.max(d.best[q]??0,k.data.best[q]);
+          keys.push("p:"+p.id);logs.push(logRow("移行",`前のアプリから記録を移した（★${k.data.stars}）`,k.data.stars,p.name,d))});
+        if(!a.pin&&cv.pin)a.pin=cv.pin;if(!a.purposes&&cv.purposes)a.purposes=cv.purposes;
+        commit(keys,logs);toast("前の記録を移しました");parent(sel&&sel.id)};
+    }catch(err){$("oldm").textContent="読みこめませんでした。前のアプリのバックアップのファイルか確かめてください。"}};r.readAsText(f)};
+  if(sel){const d=kidDoc(sel.id),key="p:"+sel.id;
+    $("gs").onsubmit=e=>{e.preventDefault();const n=parseInt($("gsn").value)||0;if(!n)return;commit([key],[addStars(n,"おうちの人",n>0?`★を${n}こわたした`:`★を${-n}こへらした`,d,sel.name)]);toast(`${sel.name}の★を${n>0?"ふやしました":"へらしました"}`);parent(sel.id)};
+    $("gv").onsubmit=e=>{e.preventDefault();const m=parseInt($("gvm").value)||15,note=$("gvn").value.trim();give(m,+$("gvk").value,note,d);commit([key],[logRow("おうちの人",`時間券 ＋${m}分${note?"（"+note+"）":""}`,"",sel.name,d)]);toast("時間券をわたしました");parent(sel.id)};
+    const readTasks=()=>d.tasks.map((t,i)=>({id:t.id,name:(app.querySelector(`[data-tn="${i}"]`).value.trim()||t.name),stars:Math.max(0,Math.min(20,parseInt(app.querySelector(`[data-ts="${i}"]`).value)||0)),freq:app.querySelector(`[data-tq="${i}"]`).value}));
+    $("tadd").onclick=()=>{d.tasks=readTasks();d.tasks.push({id:"t"+Date.now(),name:"新しいやること",stars:1,freq:"daily"});parent(sel.id)};
+    app.querySelectorAll("[data-td]").forEach(b=>b.onclick=()=>{d.tasks=readTasks();d.tasks.splice(+b.dataset.td,1);commit([key]);parent(sel.id)});
+    $("tf").onsubmit=e=>{e.preventDefault();d.tasks=readTasks();commit([key]);$("tm").textContent="保存しました"};
+    $("cf").onsubmit=e=>{e.preventDefault();const num=(id,lo,hi,df)=>Math.max(lo,Math.min(hi,parseInt($(id).value)||df));
+      const p=[0,1,2].map(i=>num("p"+i,0,100,0)),m=[0,1,2].map(i=>num("m"+i,0,240,0));
+      if(p.reduce((x,y)=>x+y,0)>100){$("cfm").textContent="確率の合計が100%をこえています";return}
+      const c=d.cfg;c.cost=num("cost",1,50,3);c.p=p;c.m=m;
+      c.shop=[0,1,2].map(i=>[num("sc"+i,1,99,1),num("sm"+i,0,240,0)]).filter(x=>x[1]>0);
+      c.st={daily:num("s_daily",0,20,0),bonus:num("s_bonus",0,20,0),half:num("s_half",0,20,0),all:num("s_all",0,20,0)};
+      c.bonusMin=num("bm",1,10,9);c.pass=num("ps",0,100,70);c.writeOK=$("wok").checked;
+      commit([key],[logRow("設定","ごほうびの設定を変更","",sel.name,d)]);$("cfm").textContent=`保存しました（ガチャ1回で平均 ${(p[0]*m[0]+p[1]*m[1]+p[2]*m[2])/100}分）`};
+    $("edp").onclick=()=>editProfile(sel,()=>parent(sel.id));
+    $("delp").onclick=()=>{const b=$("delp");if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent="記録も見えなくなります。もう一度おすと消します";return}
+      a.profiles=a.profiles.filter(p=>p.id!==sel.id);if(P&&P.id===sel.id)useProfile(null);commit(["app"],[logRow("登録","登録を消した","",sel.name,d)]);parent()};
+  }
+  window.scrollTo(0,0);
+}
+
+/* ---------- はじまり ---------- */
+$("who").onclick=who;
+updSync();
+if(!local.code)setupScreen();
+else{if(docs.app)who();else app.innerHTML=`<p class="note">記録をよみこんでいます…</p>`;
+  loadAll(true).then(ok=>{if(ok||docs.app)who();else if(!docs.app)app.innerHTML=`<p class="err">記録をよみこめませんでした。インターネットにつながっているか確かめて、もう一度開いてください。</p>`})}
+setInterval(()=>{if(local.dirty.length)flush()},20000);
+})();
