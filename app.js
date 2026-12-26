@@ -58,6 +58,32 @@ async function api(body){
   if(!r.ok)throw new Error("http "+r.status);
   return r.json();
 }
+/* ---------- ふりがな ----------
+   その子の学年に合わせて、まだ習っていない漢字の上に小さく読みを出す。
+   all=ぜんぶ、B=いまの学年から上、C=1つ上の学年から、none=なし */
+const FU=window.FURI||{g:{},r:{}},KG={},FIDX={};
+for(const k in FU.g)for(const c of FU.g[k])KG[c]=+k;
+for(const k in FU.r)(FIDX[k[0]]=FIDX[k[0]]||[]).push(k);
+for(const c in FIDX)FIDX[c].sort((a,b)=>b.length-a.length);
+const FURI_LV=[["all","ぜんぶの漢字"],["B","いまの学年の漢字から上（おすすめ）"],["C","1つ上の学年の漢字から"],["none","つけない"]];
+const furiDef=g=>g==null?"all":g<1?"all":g===99?"none":"B";
+function furiLv(){if(!P)return "all";return (D&&D.opt&&D.opt.furiLv)||furiDef(P.grade)}
+function furiNeed(w,lv,gr){return [...w].some(c=>{if(!/[\u4e00-\u9fff々]/.test(c))return false;if(lv==="all")return true;const g=KG[c];if(!g)return true;return lv==="B"?g>=gr:g>gr})}
+const FSKIP=".fz,ruby,rt,script,style,textarea,input,select,option,svg,.tile,.tray,.box,.blank,.ans,.bs,.pex,.nofuri,#clock";
+function furiText(t,lv,gr){let o="",i=0,hit=false;
+  while(i<t.length){const c=t[i],L=FIDX[c];let k=null;if(L)for(const x of L)if(t.startsWith(x,i)){k=x;break}
+    if(!k){o+=esc(c);i++;continue}
+    let p=0;for(const [a,l,y] of FU.r[k]){o+=esc(k.slice(p,a));const w=k.substr(a,l);if(furiNeed(w,lv,gr)){o+=`<ruby>${esc(w)}<rt>${esc(y)}</rt></ruby>`;hit=true}else o+=esc(w);p=a+l}
+    o+=esc(k.slice(p));i+=k.length}
+  return hit?o:null}
+function furiApply(root){
+  const lv=furiLv();if(lv==="none"||!root)return;const gr=P?(P.grade<1?1:P.grade):1;
+  const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT,{acceptNode:n=>/[\u4e00-\u9fff]/.test(n.nodeValue)&&!(n.parentElement&&n.parentElement.closest(FSKIP))?1:2});
+  const list=[];while(w.nextNode())list.push(w.currentNode);
+  for(const n of list){const h=furiText(n.nodeValue,lv,gr);if(h==null)continue;const sp=document.createElement("span");sp.className="fz";sp.innerHTML=h;n.replaceWith(sp)}
+}
+new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType===3){if(n.parentElement&&!n.parentElement.closest(FSKIP))furiApply(n.parentElement)}else if(n.nodeType===1&&!n.closest(FSKIP))furiApply(n)}}).observe(document.body,{childList:true,subtree:true});
+
 function toast(t){const e=$("toast");e.textContent=t;e.hidden=false;clearTimeout(toast.t);toast.t=setTimeout(()=>e.hidden=true,3500)}
 function commit(keys,logs){
   keys.forEach(k=>{if(!local.dirty.includes(k))local.dirty.push(k)});
@@ -457,7 +483,7 @@ function study(){
       <button data-mode="parts" aria-pressed="${D.opt.mode==="parts"}">パーツでくみたてる</button>
       <button data-mode="write" aria-pressed="${D.opt.mode==="write"}">紙に書く</button>
     </div>
-    <label class="ck"><input type="checkbox" id="o-furi" ${D.opt.furi?"checked":""}>ふりがな</label>
+    <label class="ck"><input type="checkbox" id="o-furi" ${D.opt.furi?"checked":""}>こたえの読みがな</label>
     <label class="ck"><input type="checkbox" id="o-shuf" ${D.opt.shuf?"checked":""}>じゅんばんをまぜる</label>
   </div>
   <div class="rw" style="margin-top:12px"><div class="rwbar"><i style="width:${Math.min(100,fc/msMax*100)}%"></i>${D.cfg.ms.map(m=>`<b style="left:${m[0]/msMax*100}%"></b>`).join("")}</div><span>今日クリアしたセット ${fc}こ　${D.cfg.ms.map((m,i)=>`${m[0]}セットで★${m[1]}${msGot[i]?"（もらった）":""}`).join("・")}</span></div>
@@ -1004,6 +1030,9 @@ function parent(pid){
         <div class="days">${"日月火水木金土".split("").map((w,k)=>`<label><input type="checkbox" data-tw="${i}" value="${k}" ${(t.days||ALLDAYS).includes(k)?"checked":""}>${w}</label>`).join("")}</div>
       </div>`).join("")}
       <div class="acts" style="margin:0"><button type="button" class="btn" id="tadd">＋ やることを足す</button><button class="btn main">やくそくを保存</button></div><span class="note" id="tm"></span></form>
+    <h3>ふりがな</h3>
+    <div class="prow" style="grid-template-columns:1fr"><select id="flv" class="inp">${FURI_LV.map(([v,t])=>`<option value="${v}" ${(d.opt.furiLv||furiDef(sel.grade))===v?"selected":""}>${t}</option>`).join("")}</select></div>
+    <p class="note" style="margin:2px 0 0">「いまの学年の漢字から上」は、${gradeLabel(sel.grade)}で習う漢字と、それより上の学年の漢字に読みがつきます。学年を変えると、自動でその学年に合わせます。</p>
     <h3>おこづかい</h3>
     <div class="prow" style="grid-template-columns:1fr auto"><span><b style="font-size:20px">${d.bank||0}円</b><span class="note" style="margin:0 0 0 8px">まだわたしていない分</span></span>${d.bank?`<button class="btn s" id="paid">わたした（0円にもどす）</button>`:""}</div>
     <h3>ごほうびの設定</h3>
@@ -1106,6 +1135,7 @@ function parent(pid){
       commit([key],[logRow("設定","ごほうびの設定を変更","",sel.name,d)]);$("cfm").textContent=`保存しました（ガチャ1回で平均 ${(p[0]*m[0]+p[1]*m[1]+p[2]*m[2])/100}分）`};
     $("peton").onchange=e=>{d.pet.on=e.target.checked;commit([key],[logRow("設定",`なかま育成を${d.pet.on?"つかう":"つかわない"}`,"",sel.name,d)]);toast(d.pet.on?"なかま育成をつかうようにしました":"なかま育成をとめました")};
     if($("petrs"))$("petrs").onclick=()=>{const b=$("petrs");if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent="レベルも0にもどります。もう一度おすと決定";return}d.pet.type="";d.pet.exp=0;d.pet.food=0;d.pet.seenLv=0;d.pet.seenStage=0;commit([key]);parent(sel.id)};
+    $("flv").onchange=e=>{d.opt.furiLv=e.target.value;commit([key],[logRow("設定",`ふりがなを「${FURI_LV.find(x=>x[0]===e.target.value)[1]}」に`,"",sel.name,d)]);toast("ふりがなの設定を保存しました")};
     if($("paid"))$("paid").onclick=()=>{const b=$("paid");if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent=`${d.bank}円わたした？ もう一度おすと決定`;return}
       const y=d.bank;d.bank=0;commit([key],[logRow("おこづかい",`${y}円をわたした`,"",sel.name,d)]);toast(`${y}円わたしました`);parent(sel.id)};
     $("edp").onclick=()=>editProfile(sel,()=>parent(sel.id));
