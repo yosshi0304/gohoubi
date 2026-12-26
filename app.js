@@ -6,6 +6,10 @@
 const API="https://script.google.com/macros/s/AKfycbw8CGXDYgGfNT4mRqe8bDN6zkloszcrAb_LDUriq2hoa7HFNeI_mc0Zo1XZnlrLC3FfYw/exec";
 const LKEY="gohoubi";
 const {TESTS,LOOK}=window.QDATA;
+const PARTS=window.PARTS||{};
+const pOf=c=>{const d=PARTS[c];return d?{op:d[0],p:[...d.slice(1)]}:null};
+const PREV={};for(const c in PARTS){PREV[[...PARTS[c].slice(1)].sort().join("")]=c}
+const PNAME={"⿰":["ひだり","みぎ"],"⿱":["うえ","した"]};
 
 /* ---- build questions ---- */
 function parseQ(s,t,g,i){
@@ -390,13 +394,14 @@ function study(){
   <div class="opts">
     <div class="seg" role="group" aria-label="れんしゅう方法">
       <button data-mode="pick" aria-pressed="${D.opt.mode==="pick"}">漢字をえらぶ</button>
+      <button data-mode="parts" aria-pressed="${D.opt.mode==="parts"}">パーツでくみたてる</button>
       <button data-mode="write" aria-pressed="${D.opt.mode==="write"}">紙に書く</button>
     </div>
     <label class="ck"><input type="checkbox" id="o-furi" ${D.opt.furi?"checked":""}>ふりがな</label>
     <label class="ck"><input type="checkbox" id="o-shuf" ${D.opt.shuf?"checked":""}>じゅんばんをまぜる</label>
   </div>
   <div class="rw" style="margin-top:12px"><div class="rwbar"><i style="width:${Math.min(100,fc/msMax*100)}%"></i>${D.cfg.ms.map(m=>`<b style="left:${m[0]/msMax*100}%"></b>`).join("")}</div><span>今日クリアしたセット ${fc}こ　${D.cfg.ms.map((m,i)=>`${m[0]}セットで★${m[1]}${msGot[i]?"（もらった）":""}`).join("・")}</span></div>
-  <p class="note">セットで${D.cfg.bonusMin}問以上正解すると★${D.cfg.st.bonus}（1日1回）。${D.cfg.pass}%以上正解でセットは「クリア」。クリアの数は毎日0時にリセットされます。${D.cfg.writeOK?"":"<br>★がもらえるのは「漢字をえらぶ」のときだけです。"}</p>
+  <p class="note">セットで${D.cfg.bonusMin}問以上正解すると★${D.cfg.st.bonus}（1日1回）。${D.cfg.pass}%以上正解でセットは「クリア」。クリアの数は毎日0時にリセットされます。${D.cfg.writeOK?"":"<br>★がもらえるのは「漢字をえらぶ」「パーツでくみたてる」のときです。"}</p>
   <div class="sets">
     ${act.length?`<button class="set hot" data-u="rand"><b>ランダム10問</b><span>いまのテストから（★なし）</span></button>`:""}
     ${wk.length?`<button class="set hot" data-u="weak"><b>にがてな問題</b><span>${wk.length}問（★なし）</span></button>`:""}
@@ -437,11 +442,26 @@ function start(key,items){
   if(S.i>=S.items.length)return result();
   ask();
 }
-function ask(){const q=S.items[S.i];S.fill=q.ans.map(()=>null);S.done=false;S.shown=false;S.tiles=mode()==="pick"?pool(q):[];draw()}
+function ask(){const q=S.items[S.i];S.fill=q.ans.map(()=>null);S.done=false;S.shown=false;S.tiles=mode()==="pick"?pool(q):[];if(mode()==="parts")pprep(q);draw()}
+/* パーツでくみたてる：いまの1文字ぶんのタイルを用意 */
+function pprep(q){
+  S.sel=[];const k=S.fill.indexOf(null);S.pk=k;
+  if(q.t==="o"||k<0){S.ptiles=q.t==="o"?sh(q.opts):[];S.pp=null;return}
+  const c=q.ans[k],d=pOf(c);S.pp=d;
+  if(!d){const p=new Set([c]);for(const x of (LOOK[c]||""))if(p.size<4)p.add(x);for(const x of sh(TBYID[q.tid].chars))if(p.size<8)p.add(x);S.ptiles=sh([...p]);return}
+  const p=new Set(d.p);
+  for(const x of (LOOK[c]||"")){const e=pOf(x);if(e)e.p.forEach(y=>{if(p.size<5)p.add(y)})}
+  const near=TBYID[q.tid].items.filter(x=>x.gid===q.gid&&x.t==="k").flatMap(x=>x.ans).map(pOf).filter(Boolean).flatMap(e=>e.p);
+  for(const y of sh(near))if(p.size<7)p.add(y);
+  for(const y of sh(Object.values(PARTS).flatMap(v=>[...v.slice(1)])))if(p.size<8)p.add(y);
+  S.ptiles=sh([...p]);
+}
 function slotText(q,k){const M=mode();
+  if(M==="parts")return S.fill[k]||"";
   if(M==="pick"){if(S.done)return S.fill[k]||"";return S.fill[k]!=null?S.tiles[S.fill[k]]:""}
   return S.shown?q.ans[k]:"";}
 function slotCls(q,k){const M=mode(),cur=S.fill.indexOf(null);
+  if(M==="parts"){if(S.done)return S.fill[k]===q.ans[k]?" ok":" ng";return (k===cur?" cur":"")+((S.fill[k]||"").length>1?" mix":"")}
   if(M==="pick"){if(S.done)return S.fill[k]===q.ans[k]?" ok":" ng";return k===cur?" cur":""}
   return S.shown?" ok":"";}
 function sentence(q){
@@ -457,7 +477,22 @@ function draw(){
   const dots=S.items.length<=10?`<div class="dots">${S.items.map((_,k)=>`<i class="${k<S.res.length?(S.res[k]?"ok":"ng"):""}${k===S.i?" now":""}"></i>`).join("")}</div>`:`<b style="color:var(--or)">${S.i+1} / ${S.items.length}</b>`;
   let fb="",acts="",tray="";
   const right=S.done&&S.fill.every((f,k)=>f===q.ans[k]);
-  if(M==="pick"){
+  if(M==="parts"){
+    if(S.done){
+      fb=`<div class="fb ${right?"ok":"ng"} pop">${right?"せいかい！":verdict(q)+"　正しくは"} <span class="ans">${esc(q.word)}</span><span class="yomi">${q.t==="k"?esc(q.yomi):""}</span></div>`;
+      if(q.t==="k"){const ex=q.ans.map(c=>{const d=pOf(c);return d?`<span class="pex"><b>${esc(c)}</b>＝${d.p.map(esc).join("＋")}</span>`:""}).join("");if(ex)fb+=`<div class="pexs">${ex}</div>`}
+      acts=`<button class="btn main" id="next">${S.i<S.items.length-1?"つぎの問題へ":"けっかを見る"}</button>`;
+    }else{
+      const d=S.pp,nm=d&&(PNAME[d.op]||["そと","なか"]);
+      if(q.t==="o")fb=`<p class="wnote">線の言葉を、正しい漢字と送りがなでえらぼう。</p>`;
+      else if(cur<0)fb=`<p class="wnote">できたかな？「こたえあわせ」をおそう。</p>`;
+      else if(d)fb=`<div class="build"><span class="bl">${cur+1}文字め：パーツを2つえらんで漢字をつくろう</span><div class="bx ${d.op==="⿱"?"tb":"lr"}">${[0,1].map(i=>`<span class="bs${S.sel[i]!=null?" on":""}">${S.sel[i]!=null?esc(S.ptiles[S.sel[i]]):`<small>${nm[i]}</small>`}</span>`).join("")}</div></div>`;
+      else fb=`<p class="wnote">${cur+1}文字めは、分けられない漢字だよ。そのままえらぼう。</p>`;
+      acts=`<button class="btn" id="del">けす</button><button class="btn main" id="chk" ${cur!==-1?"disabled":""}>こたえあわせ</button>`;
+    }
+    const used=new Set(S.sel||[]);
+    tray=S.done||(q.t==="k"&&cur<0)?"":`<div class="tray${q.t==="o"?" w":""}${S.pp?" pt":""}">${S.ptiles.map((c,k)=>`<button class="tile${used.has(k)?" used":""}" data-pt="${k}" ${used.has(k)?"disabled":""}>${esc(c)}</button>`).join("")}</div>`;
+  }else if(M==="pick"){
     if(S.done){
       fb=`<div class="fb ${right?"ok":"ng"} pop">${right?"せいかい！":verdict(q)+"　正しくは"} <span class="ans">${esc(q.word)}</span><span class="yomi">${q.t==="k"?esc(q.yomi):""}</span></div>`;
       acts=`<button class="btn main" id="next">${S.i<S.items.length-1?"つぎの問題へ":"けっかを見る"}</button>`;
@@ -484,8 +519,14 @@ function draw(){
   $("back").onclick=home;
   app.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{let k=S.fill.indexOf(null);if(k<0){if(q.ans.length===1)k=0;else return}S.fill[k]=+b.dataset.t;draw()});
   if(M==="pick"&&!S.done)app.querySelectorAll("[data-b]").forEach(b=>b.onclick=()=>{const k=+b.dataset.b;if(S.fill[k]!=null){S.fill[k]=null;draw()}});
-  if($("del"))$("del").onclick=()=>{for(let k=S.fill.length-1;k>=0;k--)if(S.fill[k]!=null){S.fill[k]=null;break}draw()};
-  if($("chk"))$("chk").onclick=()=>{S.done=true;S.fill=S.fill.map(f=>S.tiles[f]);const ok=S.fill.every((f,k)=>f===q.ans[k]);mark(q,ok);draw()};
+  app.querySelectorAll("[data-pt]").forEach(b=>b.onclick=()=>{const t=S.ptiles[+b.dataset.pt];
+    if(q.t==="o"||!S.pp){S.fill[q.t==="o"?0:S.pk]=t;pprep(q);return draw()}
+    S.sel.push(+b.dataset.pt);
+    if(S.sel.length>=2){const got=S.sel.map(i=>S.ptiles[i]);const mk=PREV[got.slice().sort().join("")];S.fill[S.pk]=mk||got.join("");pprep(q)}
+    draw()});
+  if(M==="parts"&&!S.done)app.querySelectorAll("[data-b]").forEach(b=>b.onclick=()=>{const k=+b.dataset.b;if(S.fill[k]!=null){S.fill[k]=null;pprep(q);draw()}});
+  if($("del"))$("del").onclick=()=>{if(M==="parts"&&S.sel&&S.sel.length){S.sel.pop();return draw()}for(let k=S.fill.length-1;k>=0;k--)if(S.fill[k]!=null){S.fill[k]=null;break}if(M==="parts")pprep(q);draw()};
+  if($("chk"))$("chk").onclick=()=>{S.done=true;if(M!=="parts")S.fill=S.fill.map(f=>S.tiles[f]);const ok=S.fill.every((f,k)=>f===q.ans[k]);mark(q,ok);draw()};
   if($("next"))$("next").onclick=next;
   if($("show"))$("show").onclick=()=>{S.shown=true;draw()};
   if($("ok"))$("ok").onclick=()=>{mark(q,true);next()};
@@ -507,6 +548,8 @@ function verdict(q){
     if(look(g[0],q.word[0]))return "おしい！ 形のにている漢字だね。";
     return "ざんねん！ 漢字がちがうよ。";}
   const k=ans.filter((c,i)=>got[i]===c).length;
+  if(mode()==="parts"&&k<ans.length){const hit=ans.some((c,i)=>{const d=pOf(c),g=got[i]||"";if(!d||g===c)return false;const gp=pOf(g)?pOf(g).p:[...g];return gp.some(x=>d.p.includes(x))});
+    if(hit)return k>0?`おしい！ ${k}文字は合っていて、ほかもパーツが1つ合っているよ。`:"おしい！ パーツが1つは合っているよ。";}
   if(k>0)return `おしい！ ${ans.length}文字のうち${k}文字は合っているよ。`;
   if(ans.some((c,i)=>look(c,got[i])))return "おしい！ 形のにている漢字だね。";
   return "ざんねん！ ちがう漢字だよ。";
@@ -537,7 +580,7 @@ function result(){
     const tst0=myTests().find(x=>x.units.some(u=>u.key===S.key));
     const noRw=tst0&&S.mode==="write"&&!D.cfg.writeOK;const tst=noRw?null:tst0;
     const F=todayFree();const lines=[];
-    if(noRw)gift=`<div class="gift" style="border-color:var(--line);background:var(--paper)">「紙に書く」は自分で○をつけるので、★はもらえないよ。★は「漢字をえらぶ」でちょうせんしよう。</div>`;
+    if(noRw)gift=`<div class="gift" style="border-color:var(--line);background:var(--paper)">「紙に書く」は自分で○をつけるので、★はもらえないよ。★は「漢字をえらぶ」か「パーツでくみたてる」でちょうせんしよう。</div>`;
     if(tst&&n>=D.cfg.bonusMin&&!F.bonus){F.bonus=true;D.bonusLog[dkey()]=1;logs.push(addStars(D.cfg.st.bonus,"勉強",`セットで${n}問正解`));lines.push(`${D.cfg.bonusMin}問以上正解！ ★${D.cfg.st.bonus}ゲット！`)}
     if(tst&&n*100>=t*D.cfg.pass){
       const first=!F.pass[S.key];F.pass[S.key]=true;

@@ -292,3 +292,16 @@ body.quiz .clock{font-size:13px}
 .accs label{display:flex;gap:6px;align-items:center;border:2px solid var(--or);border-radius:999px;padding:4px 12px;font-weight:900;cursor:pointer}
 .lockacc{border:2px dashed var(--line);border-radius:999px;padding:4px 12px;color:var(--soft);font-weight:700;font-size:14px}
 @media(prefers-reduced-motion:reduce){.petsvg.bob,.pbig.yum{animation:none}}
+/* パーツでくみたてる */
+.build{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:10px}
+.build .bl{font-weight:700;color:var(--soft);font-size:15px}
+.bx{display:grid;gap:4px;border:3px dashed var(--or);border-radius:12px;padding:6px;background:#fff}
+.bx.lr{grid-template-columns:56px 56px}
+.bx.tb{grid-template-rows:48px 48px;grid-template-columns:96px}
+.bs{display:grid;place-items:center;border:2px solid var(--line);border-radius:8px;font:600 34px "Klee One",serif;min-height:48px;background:var(--paper)}
+.bs small{font:700 13px "Zen Maru Gothic",sans-serif;color:var(--soft)}
+.bs.on{border-color:var(--or);background:var(--tile)}
+.tray.pt .tile{font-family:"Klee One","Hiragino Mincho ProN","Noto Serif JP",serif}
+.box.mix{font-size:.55em;letter-spacing:-.1em}
+.pexs{display:flex;flex-wrap:wrap;gap:6px 14px;margin-top:8px;font-size:18px}
+.pex b{font:600 22px "Klee One",serif}
