@@ -100,7 +100,7 @@ async function loadAll(silent){
   }catch(e){online=false;updSync();return false}
 }
 window.addEventListener("online",()=>{online=true;flush()});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden&&["who","home","parent","mine","study"].includes(view))loadAll()});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden&&["who","home","parent","mine","study","mathmenu"].includes(view))loadAll()});
 
 /* ---------- データの形 ---------- */
 const ALLDAYS=[0,1,2,3,4,5,6];
@@ -149,7 +149,7 @@ function refreshView(){
   if(!local.code)return;
   if(P&&!A().profiles.some(p=>p.id===P.id))useProfile(null);
   if(P)D=kidDoc(P.id);
-  if(view==="who")who();else if(view==="home")home();else if(view==="study")study();else if(view==="mine")mine();else if(view==="pet")pet();else if(view==="parent")parent(parent.sel);
+  if(view==="who")who();else if(view==="home")home();else if(view==="study")study();else if(view==="mathmenu")mathMenu();else if(view==="mine")mine();else if(view==="pet")pet();else if(view==="parent")parent(parent.sel);
 }
 
 /* ---------- はじめての接続 ---------- */
@@ -211,9 +211,11 @@ function editProfile(p,back){
 /* ---------- ホーム ---------- */
 const myTests=()=>TESTS.filter(t=>t.grade===P.grade);
 const myActive=()=>myTests().filter(active);
+const MU=(window.MATH&&window.MATH.units)||[];
+const myMath=()=>MU.filter(u=>u.grade===P.grade&&(A().status["m:"+u.id]||"on")==="on");
 const weak=()=>new Set(D.weak);
 function todayFree(){if(!D.free||D.free.date!==dkey())D.free={date:dkey(),pass:{},rewards:{},bonus:false};return D.free}
-function freeCount(){const F=todayFree(),keys=new Set(myTests().flatMap(t=>t.units.map(u=>u.key)));return Object.keys(F.pass).filter(k=>keys.has(k)).length}
+function freeCount(){const F=todayFree(),keys=new Set([...myTests().flatMap(t=>t.units.map(u=>u.key)),...myMath().map(u=>"m:"+u.id)]);return Object.keys(F.pass).filter(k=>keys.has(k)).length}
 function tprog(t){const F=todayFree(),n=t.units.length,done=t.units.filter(u=>F.pass[u.key]).length;F.rewards[t.id]=F.rewards[t.id]||[0,0];return{n,done,r:F.rewards[t.id]}}
 function todayDay(){
   const k=dkey();
@@ -312,9 +314,9 @@ function home(){
   ${petCard()}
   <h2>今日のやくそく <span class="note" style="font-size:14px">${esc(D.cfg.start||"16:00")}スタート</span></h2>
   ${taskList()}
-  ${myTests().length?`<h2>勉強</h2>
+  ${myTests().length||myMath().length?`<h2>勉強</h2>
   <div class="study">
-    <section class="today${done?" done":""}">
+    ${myTests().length?`<section class="today${done?" done":""}">
       <div class="tt"><b>今日の10問</b><span class="st">${done?`クリア！ ${t.res.filter(Boolean).length}/${t.ids.length}問正解`:prog?`${prog}/${t.ids.length}問まで進んでいるよ`:myActive().length?`クリアで★${D.cfg.st.daily}`:""}</span></div>
       ${done?`<span class="st">また明日ね</span>`:myActive().length?`<button class="btn main" id="daily" style="min-height:52px;font-size:19px">${prog?"つづきから":"はじめる"}</button>`:`<span class="st">いまのテストがありません</span>`}
     </section>
@@ -322,7 +324,12 @@ function home(){
       <div class="tt"><b>自由れんしゅう</b></div>
       <span class="st">セットで${D.cfg.bonusMin}問以上正解なら★${D.cfg.st.bonus}（1日1回）</span>
       <button class="btn" id="free" style="min-height:52px;font-size:19px">えらぶ</button>
-    </section>
+    </section>`:""}
+    ${myMath().length?`<section class="today" style="border-color:var(--line);background:var(--paper)">
+      <div class="tt"><b>算数れんしゅう</b></div>
+      <span class="st">数字が毎回かわるよ。ヒントもあるよ</span>
+      <button class="btn" id="math" style="min-height:52px;font-size:19px">えらぶ</button>
+    </section>`:""}
   </div>`:""}
   <div class="cal" aria-label="この1週間">${cal.join("")}</div>
   <div class="foot"><span class="note" style="margin:0">記録はおうちのスプレッドシートに保存されます。</span><button class="btn s" id="parent">おうちの人</button></div>`;
@@ -330,7 +337,7 @@ function home(){
   if(D.pet&&D.pet.on&&petDaily())save();
   if($("pet"))$("pet").onclick=pet;
   if(D.pet&&D.pet.on)setTimeout(petLevelUp,300);
-  if($("free"))$("free").onclick=study;$("gacha").onclick=gacha;$("shop").onclick=shop;$("mine").onclick=mine;
+  if($("free"))$("free").onclick=study;if($("math"))$("math").onclick=mathMenu;$("gacha").onclick=gacha;$("shop").onclick=shop;$("mine").onclick=mine;
   $("parent").onclick=()=>askPin(()=>parent(P.id),"おうちの人のページ");
   app.querySelectorAll("[data-tk]").forEach(b=>b.onclick=()=>taskDone(D.tasks.find(x=>x.id===b.dataset.tk),b.dataset.end===""?null:+b.dataset.end));
   app.querySelectorAll("[data-sk]").forEach(b=>b.onclick=()=>setSkip(b.dataset.sk,true));
@@ -554,6 +561,19 @@ function verdict(q){
   if(ans.some((c,i)=>look(c,got[i])))return "おしい！ 形のにている漢字だね。";
   return "ざんねん！ ちがう漢字だよ。";
 }
+/* 自由れんしゅうの★（漢字・算数で共通） */
+function freeReward(key,n,t,logs){
+  const F=todayFree(),lines=[];
+  if(n>=D.cfg.bonusMin&&!F.bonus){F.bonus=true;D.bonusLog[dkey()]=1;logs.push(addStars(D.cfg.st.bonus,"勉強",`セットで${n}問正解`));lines.push(`${D.cfg.bonusMin}問以上正解！ ★${D.cfg.st.bonus}ゲット！`)}
+  if(n*100>=t*D.cfg.pass){
+    const first=!F.pass[key];F.pass[key]=true;
+    const fc=freeCount();F.ms=F.ms||[];
+    if(first)lines.push(`このセットをクリア！（今日 ${fc}セットめ）`);
+    D.cfg.ms.forEach((m,i)=>{if(fc>=m[0]&&!F.ms[i]){F.ms[i]=1;logs.push(addStars(m[1],"勉強",`自由れんしゅう ${m[0]}セットクリア`));lines.push(`今日${m[0]}セットクリア！ ★${m[1]}ゲット！`)}});
+    const nx=D.cfg.ms.find((m,i)=>!F.ms[i]);if(nx)lines.push(`あと${nx[0]-fc}セットで ★${nx[1]}もらえるよ`);
+  }else lines.push(`${D.cfg.pass}%以上正解でこのセットはクリアになるよ。`);
+  return lines;
+}
 /* 終わったときのひとこと：点数で6段階 */
 function scoreMsg(n,t){
   if(n===t)return "ぜんもん正解！ すごい！ この調子でいこう。";
@@ -581,14 +601,7 @@ function result(){
     const noRw=tst0&&S.mode==="write"&&!D.cfg.writeOK;const tst=noRw?null:tst0;
     const F=todayFree();const lines=[];
     if(noRw)gift=`<div class="gift" style="border-color:var(--line);background:var(--paper)">「紙に書く」は自分で○をつけるので、★はもらえないよ。★は「漢字をえらぶ」か「パーツでくみたてる」でちょうせんしよう。</div>`;
-    if(tst&&n>=D.cfg.bonusMin&&!F.bonus){F.bonus=true;D.bonusLog[dkey()]=1;logs.push(addStars(D.cfg.st.bonus,"勉強",`セットで${n}問正解`));lines.push(`${D.cfg.bonusMin}問以上正解！ ★${D.cfg.st.bonus}ゲット！`)}
-    if(tst&&n*100>=t*D.cfg.pass){
-      const first=!F.pass[S.key];F.pass[S.key]=true;
-      const fc=freeCount();F.ms=F.ms||[];
-      if(first)lines.push(`このセットをクリア！（今日 ${fc}セットめ）`);
-      D.cfg.ms.forEach((m,i)=>{if(fc>=m[0]&&!F.ms[i]){F.ms[i]=1;logs.push(addStars(m[1],"勉強",`自由れんしゅう ${m[0]}セットクリア`));lines.push(`今日${m[0]}セットクリア！ ★${m[1]}ゲット！`)}});
-      const nx=D.cfg.ms.find((m,i)=>!F.ms[i]);if(nx)lines.push(`あと${nx[0]-fc}セットで ★${nx[1]}もらえるよ`);
-    }else if(tst)lines.push(`${D.cfg.pass}%以上正解でこのセットはクリアになるよ。`);
+    if(tst)lines.push(...freeReward(S.key,n,t,logs));
     if(lines.length)gift+=`<div class="gift pop">${lines.join("<br>")}</div>`;
   }
   if(logs.length)commit([myKey()],logs);else save();
@@ -610,6 +623,116 @@ function result(){
   if($("gacha"))$("gacha").onclick=gacha;
   if($("retry"))$("retry").onclick=()=>start("retry",sh(wrong));
   if($("again"))$("again").onclick=()=>start(key);
+  window.scrollTo(0,0);
+}
+
+/* ---------- 算数れんしゅう ---------- */
+const HOT=new Set(["tasu","hiku","taibun","shosubun","jikan","yakubun"]);
+let MS=null;
+function mathMenu(){
+  view="mathmenu";MS=null;S=null;document.body.classList.remove("quiz");
+  const F=todayFree(),fc=freeCount(),msMax=Math.max(1,...D.cfg.ms.map(m=>m[0])),msGot=F.ms||[];
+  const groups=[...new Set(myMath().map(u=>u.group))];
+  app.innerHTML=`<div class="top"><button class="back" id="back">← もどる</button></div>
+  <h2 style="margin-top:6px">算数れんしゅう</h2>
+  <div class="rw" style="margin-top:4px"><div class="rwbar"><i style="width:${Math.min(100,fc/msMax*100)}%"></i>${D.cfg.ms.map(m=>`<b style="left:${m[0]/msMax*100}%"></b>`).join("")}</div><span>今日クリアしたセット ${fc}こ（漢字とあわせて）　${D.cfg.ms.map((m,i)=>`${m[0]}セットで★${m[1]}${msGot[i]?"（もらった）":""}`).join("・")}</span></div>
+  <p class="note">1セット10問。数字は毎回かわるよ。まちがえても1回やりなおせるよ。こまったら「ヒント」をおそう。<br><span class="hottag">にがて</span>はドリルで×が多かったところ。</p>
+  ${groups.map(g=>`<h3>${esc(g)}</h3><div class="sets">${myMath().filter(u=>u.group===g).map(u=>{const k="m:"+u.id;return `<button class="set${F.pass[k]?" pass":""}" data-m="${u.id}"><b>${esc(u.name)}${HOT.has(u.id)?` <span class="hottag">にがて</span>`:""}</b><span>${esc(u.tip||"")}</span>${F.pass[k]?`<span class="best">✓ 今日クリア${D.best[k]!=null?` ・ さいこう ${D.best[k]}/10`:""}</span>`:D.best[k]!=null?`<span class="best" style="color:var(--soft)">さいこう ${D.best[k]}/10</span>`:""}</button>`}).join("")}</div>`).join("")}`;
+  $("back").onclick=home;
+  app.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>mathStart(b.dataset.m));
+  window.scrollTo(0,0);
+}
+function mathStart(id,items){
+  const u=MU.find(x=>x.id===id);if(!u)return mathMenu();
+  if(!items){items=[];const seen=new Set();for(let g=0;items.length<10&&g<200;g++){const x=u.gen();if(seen.has(x.q)&&g<150)continue;seen.add(x.q);items.push(x)}}
+  MS={u,items,i:0,res:[],retry:!!arguments[1]};view="math";document.body.classList.add("quiz");window.scrollTo(0,0);mAsk();
+}
+function mAsk(){Object.assign(MS,{tries:0,hn:0,inp:{w:"",n:"",d:""},foc:"w",sel:new Set(),done:false,ok:false,msg:""});mDraw()}
+const mF=window.MATH?window.MATH:{};
+function mAns(a){if(a.t==="num")return mF.fmt(a.v)+(a.u||"");if(a.t==="frac"){const m=mF.MX(a.n,a.d);return a.n>a.d&&a.d>1?`${m}（${mF.F(a.n,a.d)}）`:m}if(a.t==="set")return a.v.join(", ");return esc(a.v)}
+function mDraw(){
+  const q=MS.items[MS.i],a=q.a;
+  const dots=`<div class="dots">${MS.items.map((_,k)=>`<i class="${k<MS.res.length?(MS.res[k]?"ok":"ng"):""}${k===MS.i?" now":""}"></i>`).join("")}</div>`;
+  let ans="",pad="";
+  if(a.t==="num")ans=`<div class="mans"><span class="mb on">${esc(MS.inp.w)||"&nbsp;"}</span><span class="mu">${esc(a.u||"")}</span></div>`;
+  if(a.t==="frac")ans=`<div class="mans"><span class="mb${MS.foc==="w"?" on":""}" data-f="w">${esc(MS.inp.w)||"<small>整数</small>"}</span><span class="mfr"><span class="mb${MS.foc==="n"?" on":""}" data-f="n">${esc(MS.inp.n)||"<small>分子</small>"}</span><span class="mbar"></span><span class="mb${MS.foc==="d"?" on":""}" data-f="d">${esc(MS.inp.d)||"<small>分母</small>"}</span></span><span class="mu">${esc(a.u||"")}</span></div><p class="mnote">整数がないときは、分子と分母だけでいいよ。</p>`;
+  if(!MS.done){
+    if(a.t==="num"||a.t==="frac")pad=`<div class="kpad">${["7","8","9","4","5","6","1","2","3","0",a.t==="num"?".":"→","⌫"].map(k=>`<button class="tile" data-k="${k}">${k}</button>`).join("")}</div>`;
+    if(a.t==="ch")pad=`<div class="tray w">${a.o.map(o=>`<button class="tile" data-c="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
+    if(a.t==="set")pad=`<div class="nset">${Array.from({length:a.max},(_,k)=>k+1).map(k=>`<button class="tile${MS.sel.has(k)?" on":""}" data-s="${k}">${k}</button>`).join("")}</div>`;
+  }
+  const hints=q.hints.slice(0,MS.done?q.hints.length:MS.hn);
+  let fb="";
+  if(MS.done)fb=`<div class="fb ${MS.ok?"ok":"ng"} pop">${MS.ok?(MS.tries?"せいかい！ やりなおしてできたね。":"せいかい！"):"ざんねん。こたえは"} <span class="ans">${mAns(a)}</span></div>`;
+  else if(MS.msg)fb=`<div class="fb ng pop" style="background:var(--paper)">${MS.msg}</div>`;
+  app.innerHTML=`
+  <div class="top"><button class="back" id="back">← もどる</button>${dots}</div>
+  <div class="card mcard">
+    <span class="qno">${MS.i+1}</span><span class="qset">${esc(MS.u.name)}</span>
+    <div class="mq">${q.q}</div>${q.fig||""}
+    ${ans}
+    ${hints.length?`<ol class="mh">${hints.map(h=>`<li>${h}</li>`).join("")}</ol>`:""}
+    ${fb}
+  </div>
+  <div class="acts">${MS.done?`<button class="btn main" id="next">${MS.i<MS.items.length-1?"つぎの問題へ":"けっかを見る"}</button>`:
+    `${MS.hn<q.hints.length-1?`<button class="btn" id="hint">ヒント（あと${q.hints.length-1-MS.hn}）</button>`:""}${a.t==="ch"?"":`<button class="btn main" id="chk">こたえあわせ</button>`}`}</div>
+  ${pad}`;
+  const $$=id=>app.querySelector("#"+id);
+  $$("back").onclick=mathMenu;
+  if($$("next"))$$("next").onclick=()=>{if(MS.i<MS.items.length-1){MS.i++;mAsk()}else mResult()};
+  if($$("hint"))$$("hint").onclick=()=>{MS.hn++;mDraw()};
+  if($$("chk"))$$("chk").onclick=mCheck;
+  app.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{MS.foc=b.dataset.f;mDraw()});
+  app.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>{const k=b.dataset.k,f=a.t==="num"?"w":MS.foc;let v=MS.inp[f];
+    if(k==="⌫")v=v.slice(0,-1);else if(k==="→"){MS.foc={w:"n",n:"d",d:"w"}[MS.foc];return mDraw()}
+    else if(k==="."){if(!v.includes("."))v=(v||"0")+"."}else if(v.length<7)v=(v==="0"?"":v)+k;
+    MS.inp[f]=v;MS.msg="";mDraw()});
+  app.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>{MS.inp.w=b.dataset.c;mCheck()});
+  app.querySelectorAll("[data-s]").forEach(b=>b.onclick=()=>{const k=+b.dataset.s;MS.sel.has(k)?MS.sel.delete(k):MS.sel.add(k);mDraw()});
+}
+function mCheck(){
+  const q=MS.items[MS.i],a=q.a,I=MS.inp;let ok=false;
+  if(a.t==="num"){if(I.w===""){MS.msg="こたえを入れてね。";return mDraw()}ok=Math.abs(parseFloat(I.w)-a.v)<1e-9}
+  else if(a.t==="ch")ok=I.w===a.v;
+  else if(a.t==="set"){if(!MS.sel.size){MS.msg="あてはまる数をタップしてね。";return mDraw()}ok=MS.sel.size===a.v.length&&a.v.every(x=>MS.sel.has(x))}
+  else{const w=+(I.w||0),hasF=I.n!==""||I.d!=="";
+    if(I.w===""&&!hasF){MS.msg="こたえを入れてね。";return mDraw()}
+    if(hasF&&(I.n===""||I.d==="")){MS.msg="分子と分母の両方を入れてね。";return mDraw()}
+    const n=+(I.n||0),d=+(I.d||1);
+    if(d===0){MS.msg="分母に0は使えないよ。";return mDraw()}
+    const eq=(w*d+n)*a.d===a.n*d;
+    if(eq&&hasF&&mF.gcd(n,d)!==1){MS.msg="おしい！ 大きさは合っているよ。約分しよう。";return mDraw()}
+    if(eq&&hasF&&w>0&&n>=d){MS.msg="おしい！ 大きさは合っているよ。分数の部分が1より小さくなるように、整数に直そう。";return mDraw()}
+    ok=eq}
+  if(ok){MS.done=true;MS.ok=true}
+  else{MS.tries++;
+    if(MS.tries>=2){MS.done=true;MS.ok=false}
+    else{MS.msg=`ちがうみたい。もう1回やってみよう！${MS.hn<q.hints.length-1?"「ヒント」も見てみよう。":""}`;MS.inp={w:"",n:"",d:""};MS.foc="w";MS.sel=new Set();if(a.t==="ch")MS.inp.w=""}}
+  if(MS.done){MS.res.push(MS.ok);D.seen["m:"+MS.u.id]=(D.seen["m:"+MS.u.id]||0)+1;save()}
+  mDraw();
+}
+function mResult(){
+  view="result";document.body.classList.remove("quiz");
+  const n=MS.res.filter(Boolean).length,t=MS.items.length,key="m:"+MS.u.id,logs=[];let gift="";
+  if(!MS.retry){D.best[key]=Math.max(D.best[key]??0,n);const lines=freeReward(key,n,t,logs);if(lines.length)gift=`<div class="gift pop">${lines.join("<br>")}</div>`}
+  if(logs.length)commit([myKey()],logs);else save();
+  const wrong=MS.items.filter((_,k)=>!MS.res[k]),id=MS.u.id;
+  app.innerHTML=`
+  <div class="top"><button class="back" id="back">← もどる</button></div>
+  <div class="score"><b>${n}</b><span>/ ${t} 問 正解</span></div>
+  <p class="msg">${scoreMsg(n,t)}</p>
+  ${gift}
+  <ul class="rl">${MS.items.map((q,k)=>`<li><span class="m ${MS.res[k]?"ok":"ng"}">${MS.res[k]?"○":"×"}</span><span class="s">${q.q.replace(/^.*?<br>/,"")}</span><span class="y">${mAns(q.a)}</span></li>`).join("")}</ul>
+  <div class="acts">
+    ${D.stars>=D.cfg.cost?`<button class="btn y" id="gacha">ガチャをひく（★${D.cfg.cost}）</button>`:""}
+    ${wrong.length?`<button class="btn main" id="retry">まちがえた ${wrong.length}問をもう一度</button>`:""}
+    <button class="btn" id="again">数字をかえてもう一度</button>
+    <button class="btn" id="mm">算数のメニューへ</button>
+  </div>`;
+  $("back").onclick=mathMenu;$("mm").onclick=mathMenu;
+  if($("gacha"))$("gacha").onclick=gacha;
+  if($("retry"))$("retry").onclick=()=>mathStart(id,wrong.map(q=>Object.assign({},q)));
+  $("again").onclick=()=>mathStart(id);
   window.scrollTo(0,0);
 }
 
@@ -835,6 +958,7 @@ function parent(pid){
   <h2>テスト</h2>
   <p class="note" style="margin-top:0">「いま」のテストから今日の10問が出ます。テストが終わったら「おわりにする」を押してください。新しいテストは、Claudeにプリントの写真を送ると追加します。</p>
   ${TESTS.map(t=>`<div class="trow"><span><b>${esc(t.name)}<span class="tag ${active(t)?"on":"off"}">${active(t)?"いま":"おわり"}</span></b><span class="note" style="margin:0">${gradeLabel(t.grade)} ・ ${t.items.length}問</span></span><button class="btn s" data-tg="${t.id}">${active(t)?"おわりにする":"いまにもどす"}</button></div>`).join("")}
+  ${MU.length?`<p class="note" style="margin:10px 0 4px">算数れんしゅう（${[...new Set(MU.map(u=>gradeLabel(u.grade)))].join("・")}）：かくすと、子どもの画面に出なくなります。</p>`+MU.map(u=>{const on=(a.status["m:"+u.id]||"on")==="on";return `<div class="trow"><span><b>${esc(u.name)}<span class="tag ${on?"on":"off"}">${on?"出す":"かくす"}</span></b></span><button class="btn s" data-mg="${u.id}">${on?"かくす":"出す"}</button></div>`}).join(""):""}
   <h2>券の使いみち</h2>
   <form class="pset" id="pp"><input id="ppv" class="inp" value="${esc(PURP().join("、"))}"><span class="note" style="margin:0">「、」で区切って入れてください（8こまで）。</span>
   <div class="acts" style="margin:0"><button class="btn">使いみちを保存</button></div><span class="note" id="ppm" style="margin:0"></span></form>
@@ -850,6 +974,7 @@ function parent(pid){
   app.querySelectorAll("[data-ok]").forEach(b=>b.onclick=()=>{const l=judge(b.dataset.ok,true);if(l)commit(["p:"+b.dataset.ok.split("|")[0]],[l]);parent(sel&&sel.id)});
   app.querySelectorAll("[data-no]").forEach(b=>b.onclick=()=>{const l=judge(b.dataset.no,false);if(l)commit(["p:"+b.dataset.no.split("|")[0]],[l]);parent(sel&&sel.id)});
   if($("okall"))$("okall").onclick=()=>{const keys=new Set(),logs=[];allWait.forEach(({p,x})=>{const l=judge(p.id+"|"+x.id,true);if(l){logs.push(l);keys.add("p:"+p.id)}});commit([...keys],logs);parent(sel&&sel.id)};
+  app.querySelectorAll("[data-mg]").forEach(b=>b.onclick=()=>{const k="m:"+b.dataset.mg;a.status[k]=(a.status[k]||"on")==="on"?"off":"on";commit(["app"]);parent(sel&&sel.id)});
   app.querySelectorAll("[data-tg]").forEach(b=>b.onclick=()=>{const t=TESTS.find(x=>x.id===b.dataset.tg);a.status[t.id]=active(t)?"off":"on";commit(["app"]);parent(sel&&sel.id)});
   $("pp").onsubmit=e=>{e.preventDefault();const v=$("ppv").value.split(/[、,，]/).map(x=>x.trim()).filter(Boolean).slice(0,8);if(v.length){a.purposes=v;commit(["app"]);$("ppm").textContent="保存しました"}};
   $("chpin").onclick=()=>askPin(()=>parent(sel&&sel.id),"新しい暗証番号",true);
