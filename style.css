@@ -330,3 +330,6 @@ body.quiz .clock{font-size:13px}
 .nset{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:5px;margin-top:12px}
 .nset .tile{height:44px;font:700 20px "Zen Maru Gothic",sans-serif}
 .nset .tile.on{border-color:var(--or);background:var(--or);color:#fff}
+.rules{margin:4px 0;padding-left:20px;line-height:1.8;text-align:left}
+.rules b{color:var(--red)}
+.rulebox{display:flex;align-items:center;justify-content:space-between;gap:10px;border:2px solid var(--or);border-radius:12px;padding:8px 12px;margin:6px 0;background:var(--paper)}
