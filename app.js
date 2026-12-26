@@ -157,25 +157,29 @@ const spent=p=>(p.uses||[]).reduce((s,u)=>s+u.min,0)+(p.used&&!(p.uses&&p.uses.l
 const left=p=>p.rank>0?Math.max(0,p.min-spent(p)):0;
 /* 券のルール：1日に使えるのは dayMax 分まで。前の日までの券は carry 分までしか持ちこせない（夜0時に多い分がきえる） */
 const dayStart=()=>{const d=new Date();d.setHours(0,0,0,0);return d.getTime()};
-function usedToday(d){d=d||D;const t0=dayStart();return d.prizes.reduce((s,p)=>s+(p.uses||[]).filter(u=>!u.exp&&u.at>=t0).reduce((a,u)=>a+u.min,0),0)}
+function usedToday(d){d=d||D;const t0=dayStart();return d.prizes.reduce((s,p)=>s+(p.uses||[]).filter(u=>!u.exp&&u.yen==null&&u.at>=t0).reduce((a,u)=>a+u.min,0),0)}
 function capLeft(d){d=d||D;const mx=d.cfg.dayMax;return mx>0?Math.max(0,mx-usedToday(d)):Infinity}
 function rollTickets(d){d=d||D;const k=dkey();if(d.tkDay===k)return null;
   const first=!d.tkDay;d.tkDay=k;
   if(first){d.prizes.forEach(p=>{if(left(p)>0)p.keep=1});return []}
   const cr=d.cfg.carry;if(!(cr>=0)||d.cfg.carry===""||cr>=99999)return [];
-  const t0=dayStart();let keep=cr,gone=0;const now=Date.now();
+  const t0=dayStart();let keep=cr,gone=0;const now=Date.now(),yen=d.cfg.yen||0;
   d.prizes.filter(p=>!p.keep&&p.at<t0&&left(p)>0).sort((x,y)=>y.at-x.at).forEach(p=>{const l=left(p);if(keep>=l){keep-=l;return}
-    const x=l-keep;keep=0;gone+=x;p.uses=p.uses||[];p.uses.push({at:now,min:x,to:`きえた（持ちこしは${cr}分まで）`,exp:true});if(!left(p))p.used=now});
-  return gone?[logRow("券がきえた",`持ちこし${cr}分をこえた ${gone}分`,"",d===D&&P?P.name:"",d)]:[];
+    const x=l-keep;keep=0;gone+=x;p.uses=p.uses||[];
+    p.uses.push(yen?{at:now,min:x,to:"おこづかい（自動）",yen:Math.floor(x*yen),exp:true}:{at:now,min:x,to:`きえた（持ちこしは${cr}分まで）`,exp:true});if(!left(p))p.used=now});
+  if(!gone)return [];
+  if(yen){const y=Math.floor(gone*yen);d.bank=(d.bank||0)+y;d.lastAuto={at:now,min:gone,yen:y};
+    return [logRow("おこづかい（自動）",`持ちこし${cr}分をこえた ${gone}分→${y}円（たまっている：${d.bank}円）`,"",d===D&&P?P.name:"",d)]}
+  return [logRow("券がきえた",`持ちこし${cr}分をこえた ${gone}分`,"",d===D&&P?P.name:"",d)];
 }
-const RULEV=2;
+const RULEV=3;
 const yenOf=(m,d)=>Math.floor(m*((d||D).cfg.yen||0));
 function ruleText(){const c=D.cfg,mx=c.dayMax,cr=c.carry;return `<ul class="rules">
-  ${mx>0?`<li>時間券を使えるのは、<b>1日${mx%60?mx+"分":mx/60+"時間"}まで</b>。${c.yen?"おこづかいにかえる分も、この時間に入るよ。":""}</li>`:""}
-  ${cr>=0&&cr<99999?`<li>使わなかった券は、<b>つぎの日に${cr%60?cr+"分":cr/60+"時間"}まで</b>持ちこせるよ。それより多い分は、夜0時にきえちゃう。</li><li>持ちこした分はずっとのこるから、持っている券がそれより多くなることもあるけど、使えるのは1日${mx%60?mx+"分":mx/60+"時間"}まで。</li>`:""}
+  ${mx>0?`<li>時間券を使えるのは、<b>1日${mx%60?mx+"分":mx/60+"時間"}まで</b>。</li>`:""}
+  ${cr>=0&&cr<99999?`<li>使わなかった券は、<b>つぎの日に${cr%60?cr+"分":cr/60+"時間"}まで</b>時間のまま持ちこせるよ。${c.yen?`それより多い分は、夜0時に<b>自動でおこづかい</b>になって、たまっていくよ。`:"それより多い分は、夜0時にきえちゃう。"}</li><li>持ちこした分はずっとのこるから、持っている券がそれより多くなることもあるけど、使えるのは1日${mx%60?mx+"分":mx/60+"時間"}まで。</li>`:""}
   <li>そのかわり、勉強をがんばるほど★がふえるよ！ 自由れんしゅう（漢字・算数）は ${c.ms.map(m=>`${m[0]}セットで★${m[1]}`).join("、")}。</li>
   <li>「今日の漢字10問」「今日の算数10問」は、それぞれクリアで★${c.st.daily}。</li>
-  ${c.yen?`<li>おこづかいにすると、<b>1分＝${c.yen}円</b>（${Math.round(60*c.yen)}円で1時間ぶん）。</li>`:""}</ul>`}
+  ${c.yen?`<li>おこづかいは <b>1分＝${c.yen}円</b>（${Math.round(60*c.yen)}円で1時間ぶん）。その日のうちなら、自分で券をおこづかいにかえることもできるよ（1日の上限には入らない）。</li>`:""}</ul>`}
 function showRules(force){
   if(!force&&D.ruleSeen===RULEV)return;
   const ov=document.createElement("div");ov.className="ov";
@@ -382,7 +386,7 @@ function home(){
   <div class="foot"><span class="note" style="margin:0">記録はおうちのスプレッドシートに保存されます。</span><button class="btn s" id="parent">おうちの人</button></div>`;
   if($("daily"))$("daily").onclick=()=>start("daily");
   if(D.pet&&D.pet.on&&petDaily())save();
-  {const lg=rollTickets();if(lg){commit([myKey()],lg);if(lg.length)toast("持ちこせる時間をこえた券がきえました");}}
+  {const lg=rollTickets();if(lg){commit([myKey()],lg);if(lg.length)toast(D.lastAuto&&Date.now()-D.lastAuto.at<5000?`持ちこせない${D.lastAuto.min}分が、おこづかい${D.lastAuto.yen}円になったよ！`:"持ちこせる時間をこえた券がきえました");}}
   setTimeout(()=>{if(view==="home")showRules()},400);
   if($("pet"))$("pet").onclick=pet;
   if(D.pet&&D.pet.on)setTimeout(petLevelUp,300);
@@ -881,6 +885,7 @@ function mine(){
   app.innerHTML=`
   <div class="top"><button class="back" id="back">← もどる</button></div>
   <h2 style="margin-top:6px">持っている券　のこり${own.reduce((s,p)=>s+left(p),0)}分</h2>${D.cfg.yen?`<p class="note" style="margin-top:0;font-weight:700">おこづかいにすると ${yenOf(own.reduce((s,p)=>s+left(p),0))}円 ぶん（1分＝${D.cfg.yen}円）</p>`:""}
+  ${D.cfg.yen||D.bank?`<div class="rulebox" style="border-color:var(--grn)"><b>たまっているおこづかい：${D.bank||0}円</b><span class="note" style="margin:0">おうちの人からもらってね</span></div>`:""}
   <div class="rulebox"><b>今日あと ${capLeft()===Infinity?"せいげんなし":capLeft()+"分"}使えるよ</b><button class="btn s" id="rules">ルールを見る</button></div>
   <p class="note">ゲーム・iPad・アマプラや、おこづかいに分けて使えるよ。つかうときは、おうちの人に暗証番号を入れてもらってね。</p>
   ${list.length?`<ul class="pl">${list.slice(0,60).map(p=>{const l=left(p);return `<li class="${l?"":"used"}"><span class="tk">${l===p.min?"＋"+p.min:"のこり"+l}分</span><span><b>${RANK[p.rank]||"券"}${p.note?" ・ "+esc(p.note):""}</b>${l&&l<p.min?`<span class="d">（${p.min}分のうち）</span>`:""}<br><span class="d">${tshow(p.at)}にもらった${usesTxt(p)?" ・ 使った："+usesTxt(p):""}</span></span>${l?`<button class="btn s" data-use="${p.id}">つかう</button>`:`<span class="d">つかった</span>`}</li>`}).join("")}</ul>`:`<p class="note">まだ券はないよ。★をあつめてガチャや交換所で手に入れよう。</p>`}`;
@@ -889,11 +894,10 @@ function mine(){
   window.scrollTo(0,0);
 }
 function useTicket(p){
-  const cap=capLeft();if(cap<=0){toast(`今日はもう${D.cfg.dayMax}分つかったよ。また明日ね`);return}
-  const l=Math.min(left(p),cap),opts=[...new Set([5,10,15,20,30,45,60,90,120].filter(m=>m<l).concat([l]))];
+  const cap=capLeft(),l=left(p),opts=[...new Set([5,10,15,20,30,45,60,90,120].filter(m=>m<l).concat([l]))];
   const PL=[...PURP().filter(x=>x!=="おこづかい"),"おこづかい"],yen=D.cfg.yen||0;let to=PL[0];
   const ov=document.createElement("div");ov.className="ov";
-  ov.innerHTML=`<form class="dlg"><b>のこり${left(p)}分の券をつかう</b>${cap<left(p)?`<span class="note" style="margin:0;color:var(--red);font-weight:700">今日はあと${cap}分まで使えるよ</span>`:""}
+  ov.innerHTML=`<form class="dlg"><b>のこり${left(p)}分の券をつかう</b>${cap<l?`<span class="note" style="margin:0;color:var(--red);font-weight:700">時間として使えるのは今日あと${cap}分まで（おこづかいにはぜんぶかえられるよ）</span>`:""}
   <span class="note" style="margin:0">なにに使う？</span>
   <div class="purp">${PL.map((x,i)=>`<button type="button" data-to="${i}" aria-pressed="${i===0}">${esc(x)}${x==="おこづかい"?`（1分＝${yen}円）`:""}</button>`).join("")}</div>
   <span class="note" style="margin:0">何分使う？（のこりは あとで使えるよ）</span>
@@ -910,9 +914,10 @@ function useTicket(p){
   ov.querySelector("form").onsubmit=e=>{e.preventDefault();if(!A().pin)return;
     const pin=ov.querySelector("#pin");if(pin.value.trim()!==A().pin){ov.querySelector("#err").textContent="番号がちがいます";pin.value="";return}
     const m=Math.min(l,parseInt(ov.querySelector("#um").value)||l),at=Date.now();
+    if(to!=="おこづかい"&&m>cap){ov.querySelector("#err").textContent=cap>0?`時間として使えるのは今日あと${cap}分までだよ`:`今日はもう${D.cfg.dayMax}分つかったよ。おこづかいにはかえられるよ`;pin.value="";return}
     p.uses=p.uses||[];if(p.used&&!p.uses.length)p.uses.push({at:p.used,min:p.min,to:"（前の記録）"});
-    const u={at,min:m,to};if(to==="おこづかい")u.yen=yenOf(m);p.uses.push(u);if(!left(p))p.used=at;
-    commit([myKey()],[logRow("券を使う",to==="おこづかい"?`おこづかい ${m}分→${yenOf(m)}円`:`${to} ${m}分`,"")]);ov.remove();mine();toast(to==="おこづかい"?`おこづかい ${yenOf(m)}円 だよ！おうちの人からもらってね`:`${to} ${m}分 いってらっしゃい！`)};
+    const u={at,min:m,to};if(to==="おこづかい"){u.yen=yenOf(m);D.bank=(D.bank||0)+u.yen}p.uses.push(u);if(!left(p))p.used=at;
+    commit([myKey()],[logRow("券を使う",to==="おこづかい"?`おこづかい ${m}分→${yenOf(m)}円（たまっている：${D.bank}円）`:`${to} ${m}分`,"")]);ov.remove();mine();toast(to==="おこづかい"?`おこづかい ${yenOf(m)}円 ふえたよ！（たまっている：${D.bank}円）`:`${to} ${m}分 いってらっしゃい！`)};
 }
 
 /* ---------- 暗証番号 ---------- */
@@ -992,6 +997,8 @@ function parent(pid){
         <div class="days">${"日月火水木金土".split("").map((w,k)=>`<label><input type="checkbox" data-tw="${i}" value="${k}" ${(t.days||ALLDAYS).includes(k)?"checked":""}>${w}</label>`).join("")}</div>
       </div>`).join("")}
       <div class="acts" style="margin:0"><button type="button" class="btn" id="tadd">＋ やることを足す</button><button class="btn main">やくそくを保存</button></div><span class="note" id="tm"></span></form>
+    <h3>おこづかい</h3>
+    <div class="prow" style="grid-template-columns:1fr auto"><span><b style="font-size:20px">${d.bank||0}円</b><span class="note" style="margin:0 0 0 8px">まだわたしていない分</span></span>${d.bank?`<button class="btn s" id="paid">わたした（0円にもどす）</button>`:""}</div>
     <h3>ごほうびの設定</h3>
     <form class="pset" id="cf">
       <div class="prow"><span>ガチャ</span><input type="number" id="cost" min="1" max="50" value="${c.cost}" inputmode="numeric"><span class="note" style="margin:0">★で1回</span></div>
@@ -1092,6 +1099,8 @@ function parent(pid){
       commit([key],[logRow("設定","ごほうびの設定を変更","",sel.name,d)]);$("cfm").textContent=`保存しました（ガチャ1回で平均 ${(p[0]*m[0]+p[1]*m[1]+p[2]*m[2])/100}分）`};
     $("peton").onchange=e=>{d.pet.on=e.target.checked;commit([key],[logRow("設定",`なかま育成を${d.pet.on?"つかう":"つかわない"}`,"",sel.name,d)]);toast(d.pet.on?"なかま育成をつかうようにしました":"なかま育成をとめました")};
     if($("petrs"))$("petrs").onclick=()=>{const b=$("petrs");if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent="レベルも0にもどります。もう一度おすと決定";return}d.pet.type="";d.pet.exp=0;d.pet.food=0;d.pet.seenLv=0;d.pet.seenStage=0;commit([key]);parent(sel.id)};
+    if($("paid"))$("paid").onclick=()=>{const b=$("paid");if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent=`${d.bank}円わたした？ もう一度おすと決定`;return}
+      const y=d.bank;d.bank=0;commit([key],[logRow("おこづかい",`${y}円をわたした`,"",sel.name,d)]);toast(`${y}円わたしました`);parent(sel.id)};
     $("edp").onclick=()=>editProfile(sel,()=>parent(sel.id));
     $("delp").onclick=()=>{const b=$("delp");if(b.dataset.ok!=="1"){b.dataset.ok="1";b.textContent="記録も見えなくなります。もう一度おすと消します";return}
       a.profiles=a.profiles.filter(p=>p.id!==sel.id);if(P&&P.id===sel.id)useProfile(null);commit(["app"],[logRow("登録","登録を消した","",sel.name,d)]);parent()};
