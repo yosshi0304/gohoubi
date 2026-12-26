@@ -714,16 +714,18 @@ function mathStart(id,items){
   if(!items){items=[];const seen=new Set();for(let g=0;items.length<10&&g<200;g++){const x=u.gen();if(seen.has(x.q)&&g<150)continue;seen.add(x.q);items.push(x)}}
   MS={u,items,i:0,res:[],retry:!!arguments[1]};view="math";document.body.classList.add("quiz");window.scrollTo(0,0);mAsk();
 }
-function mAsk(){Object.assign(MS,{tries:0,hn:0,inp:{w:"",n:"",d:""},foc:"w",sel:new Set(),done:false,ok:false,msg:""});mDraw()}
+function mAsk(){const a0=MS.items[MS.i].a;Object.assign(MS,{tries:0,hn:0,inp:{w:"",n:"",d:"",m:a0.t==="multi"?a0.p.map(()=>""):[]},foc:a0.t==="multi"?"m0":"w",sel:new Set(),done:false,ok:false,msg:""});mDraw()}
 const mF=window.MATH?window.MATH:{};
-function mAns(a){if(a.t==="num")return mF.fmt(a.v)+(a.u||"");if(a.t==="frac"){const m=mF.MX(a.n,a.d);return a.n>a.d&&a.d>1?`${m}（${mF.F(a.n,a.d)}）`:m}if(a.t==="set")return a.v.join(", ");return esc(a.v)}
+function mAns(a){if(a.t==="multi")return a.p.map(x=>`${x.pre?esc(x.pre)+" ":""}${x.v}${esc(x.post||"")}`).join(" ");if(a.t==="num")return mF.fmt(a.v)+(a.u||"");if(a.t==="frac"){const m=mF.MX(a.n,a.d);return a.n>a.d&&a.d>1?`${m}（${mF.F(a.n,a.d)}）`:m}if(a.t==="set")return a.v.join(", ");return esc(a.v)}
 function mDraw(){
   const q=MS.items[MS.i],a=q.a;
   const dots=`<div class="dots">${MS.items.map((_,k)=>`<i class="${k<MS.res.length?(MS.res[k]?"ok":"ng"):""}${k===MS.i?" now":""}"></i>`).join("")}</div>`;
   let ans="",pad="";
   if(a.t==="num")ans=`<div class="mans"><span class="mb on">${esc(MS.inp.w)||"&nbsp;"}</span><span class="mu">${esc(a.u||"")}</span></div>`;
   if(a.t==="frac")ans=`<div class="mans"><span class="mb${MS.foc==="w"?" on":""}" data-f="w">${esc(MS.inp.w)||"<small>整数</small>"}</span><span class="mfr"><span class="mb${MS.foc==="n"?" on":""}" data-f="n">${esc(MS.inp.n)||"<small>分子</small>"}</span><span class="mbar"></span><span class="mb${MS.foc==="d"?" on":""}" data-f="d">${esc(MS.inp.d)||"<small>分母</small>"}</span></span><span class="mu">${esc(a.u||"")}</span></div><p class="mnote">整数がないときは、分子と分母だけでいいよ。</p>`;
+  if(a.t==="multi")ans=`<div class="mans">${a.p.map((x,i)=>`${x.pre?`<span class="mu">${esc(x.pre)}</span>`:""}<span class="mb${MS.foc==="m"+i?" on":""}" data-f="m${i}">${esc(MS.inp.m[i])||"&nbsp;"}</span>${x.post?`<span class="mu">${esc(x.post)}</span>`:""}`).join("")}</div>${a.p.length>1?`<p class="mnote">マスをタップするか「→」で、つぎのマスへ。</p>`:""}`;
   if(!MS.done){
+    if(a.t==="multi")pad=`<div class="kpad">${["7","8","9","4","5","6","1","2","3","0","→","⌫"].map(k=>`<button class="tile" data-k="${k}">${k}</button>`).join("")}</div>`;
     if(a.t==="num"||a.t==="frac")pad=`<div class="kpad">${["7","8","9","4","5","6","1","2","3","0",a.t==="num"?".":"→","⌫"].map(k=>`<button class="tile" data-k="${k}">${k}</button>`).join("")}</div>`;
     if(a.t==="ch")pad=`<div class="tray w">${a.o.map(o=>`<button class="tile" data-c="${esc(o)}">${esc(o)}</button>`).join("")}</div>`;
     if(a.t==="set")pad=`<div class="nset">${Array.from({length:a.max},(_,k)=>k+1).map(k=>`<button class="tile${MS.sel.has(k)?" on":""}" data-s="${k}">${k}</button>`).join("")}</div>`;
@@ -750,7 +752,11 @@ function mDraw(){
   if($$("hint"))$$("hint").onclick=()=>{MS.hn++;mDraw()};
   if($$("chk"))$$("chk").onclick=mCheck;
   app.querySelectorAll("[data-f]").forEach(b=>b.onclick=()=>{MS.foc=b.dataset.f;mDraw()});
-  app.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>{const k=b.dataset.k,f=a.t==="num"?"w":MS.foc;let v=MS.inp[f];
+  app.querySelectorAll("[data-k]").forEach(b=>b.onclick=()=>{const k=b.dataset.k;
+    if(a.t==="multi"){const i=+MS.foc.slice(1);let v=MS.inp.m[i];
+      if(k==="⌫")v=v.slice(0,-1);else if(k==="→"){MS.foc="m"+((i+1)%a.p.length);return mDraw()}else if(v.length<7)v=(v==="0"?"":v)+k;
+      MS.inp.m[i]=v;MS.msg="";return mDraw()}
+    const f=a.t==="num"?"w":MS.foc;let v=MS.inp[f];
     if(k==="⌫")v=v.slice(0,-1);else if(k==="→"){MS.foc={w:"n",n:"d",d:"w"}[MS.foc];return mDraw()}
     else if(k==="."){if(!v.includes("."))v=(v||"0")+"."}else if(v.length<7)v=(v==="0"?"":v)+k;
     MS.inp[f]=v;MS.msg="";mDraw()});
@@ -761,6 +767,7 @@ function mCheck(){
   const q=MS.items[MS.i],a=q.a,I=MS.inp;let ok=false;
   if(a.t==="num"){if(I.w===""){MS.msg="こたえを入れてね。";return mDraw()}ok=Math.abs(parseFloat(I.w)-a.v)<1e-9}
   else if(a.t==="ch")ok=I.w===a.v;
+  else if(a.t==="multi"){if(I.m.some(x=>x==="")){MS.msg="ぜんぶのマスに数を入れてね。";return mDraw()}ok=a.p.every((x,i)=>+I.m[i]===x.v)}
   else if(a.t==="set"){if(!MS.sel.size){MS.msg="あてはまる数をタップしてね。";return mDraw()}ok=MS.sel.size===a.v.length&&a.v.every(x=>MS.sel.has(x))}
   else{const w=+(I.w||0),hasF=I.n!==""||I.d!=="";
     if(I.w===""&&!hasF){MS.msg="こたえを入れてね。";return mDraw()}
@@ -774,7 +781,7 @@ function mCheck(){
   if(ok){MS.done=true;MS.ok=true}
   else{MS.tries++;
     if(MS.tries>=2){MS.done=true;MS.ok=false}
-    else{MS.msg=`ちがうみたい。もう1回やってみよう！${MS.hn<q.hints.length-1?"「ヒント」も見てみよう。":""}`;MS.inp={w:"",n:"",d:""};MS.foc="w";MS.sel=new Set();if(a.t==="ch")MS.inp.w=""}}
+    else{MS.msg=`ちがうみたい。もう1回やってみよう！${MS.hn<q.hints.length-1?"「ヒント」も見てみよう。":""}`;MS.inp={w:"",n:"",d:"",m:a.t==="multi"?a.p.map(()=>""):[]};MS.foc=a.t==="multi"?"m0":"w";MS.sel=new Set();if(a.t==="ch")MS.inp.w=""}}
   if(MS.done){MS.res.push(MS.ok);const sid="m:"+(q.uid||MS.u.id);D.seen[sid]=(D.seen[sid]||0)+1;if(MS.daily){const t=D.mdays[dkey()];if(t)t.res=MS.res.slice()}save()}
   mDraw();
 }
