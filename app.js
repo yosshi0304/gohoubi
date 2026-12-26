@@ -177,7 +177,7 @@ const yenOf=(m,d)=>Math.floor(m*((d||D).cfg.yen||0));
 function ruleText(){const c=D.cfg,mx=c.dayMax,cr=c.carry;return `<ul class="rules">
   ${mx>0?`<li>時間券を使えるのは、<b>1日${mx%60?mx+"分":mx/60+"時間"}まで</b>。</li>`:""}
   ${cr>=0&&cr<99999?`<li>使わなかった券は、<b>つぎの日に${cr%60?cr+"分":cr/60+"時間"}まで</b>時間のまま持ちこせるよ。${c.yen?`それより多い分は、夜0時に<b>自動でおこづかい</b>になって、たまっていくよ。`:"それより多い分は、夜0時にきえちゃう。"}</li><li>持ちこした分はずっとのこるから、持っている券がそれより多くなることもあるけど、使えるのは1日${mx%60?mx+"分":mx/60+"時間"}まで。</li>`:""}
-  <li>そのかわり、勉強をがんばるほど★がふえるよ！ 自由れんしゅう（漢字・算数）は ${c.ms.map(m=>`${m[0]}セットで★${m[1]}`).join("、")}。</li>
+  <li>そのかわり、勉強をがんばるほど★がふえるよ！ 漢字れんしゅう・算数れんしゅうは、あわせて ${c.ms.map(m=>`${m[0]}セットで★${m[1]}`).join("、")}。</li>
   <li>「今日の漢字10問」「今日の算数10問」は、それぞれクリアで★${c.st.daily}。</li>
   ${c.yen?`<li>おこづかいは <b>1分＝${c.yen}円</b>（${Math.round(60*c.yen)}円で1時間ぶん）。その日のうちなら、自分で券をおこづかいにかえることもできるよ（1日の上限には入らない）。</li>`:""}</ul>`}
 function showRules(force){
@@ -368,7 +368,7 @@ function home(){
       ${done?`<span class="st">また明日ね</span>`:myActive().length?`<button class="btn main" id="daily" style="min-height:52px;font-size:19px">${prog?"つづきから":"はじめる"}</button>`:`<span class="st">いまのテストがありません</span>`}
     </section>
     <section class="today" style="border-color:var(--line);background:var(--paper)">
-      <div class="tt"><b>自由れんしゅう</b></div>
+      <div class="tt"><b>漢字れんしゅう</b></div>
       <span class="st">セットで${D.cfg.bonusMin}問以上正解なら★${D.cfg.st.bonus}（1日1回）</span>
       <button class="btn" id="free" style="min-height:52px;font-size:19px">えらぶ</button>
     </section>`:""}
@@ -450,7 +450,7 @@ function study(){
   const fc=freeCount(),msMax=Math.max(1,...D.cfg.ms.map(m=>m[0])),msGot=F.ms||[];
   const setBtns=ts=>ts.map(x=>{return `<h3>${esc(x.name)}</h3><div class="sets">${x.units.map(u=>`<button class="set${F.pass[u.key]?" pass":""}" data-u="${esc(u.key)}"><b>${esc(u.title)}</b><span>${u.sub}</span>${F.pass[u.key]?`<span class="best">✓ 今日クリア${D.best[u.key]!=null?` ・ さいこう ${D.best[u.key]}/${u.items.length}`:""}</span>`:D.best[u.key]!=null?`<span class="best" style="color:var(--soft)">さいこう ${D.best[u.key]}/${u.items.length}</span>`:""}</button>`).join("")}</div>`}).join("");
   app.innerHTML=`<div class="top"><button class="back" id="back">← もどる</button></div>
-  <h2 style="margin-top:6px">自由れんしゅう</h2>
+  <h2 style="margin-top:6px">漢字れんしゅう</h2>
   <div class="opts">
     <div class="seg" role="group" aria-label="れんしゅう方法">
       <button data-mode="pick" aria-pressed="${D.opt.mode==="pick"}">漢字をえらぶ</button>
@@ -622,7 +622,7 @@ function freeReward(key,n,t,logs){
     const first=!F.pass[key];F.pass[key]=true;
     const fc=freeCount();F.ms=F.ms||[];
     if(first)lines.push(`このセットをクリア！（今日 ${fc}セットめ）`);
-    D.cfg.ms.forEach((m,i)=>{if(fc>=m[0]&&!F.ms[i]){F.ms[i]=1;logs.push(addStars(m[1],"勉強",`自由れんしゅう ${m[0]}セットクリア`));lines.push(`今日${m[0]}セットクリア！ ★${m[1]}ゲット！`)}});
+    D.cfg.ms.forEach((m,i)=>{if(fc>=m[0]&&!F.ms[i]){F.ms[i]=1;logs.push(addStars(m[1],"勉強",`れんしゅう ${m[0]}セットクリア`));lines.push(`今日${m[0]}セットクリア！ ★${m[1]}ゲット！`)}});
     const nx=D.cfg.ms.find((m,i)=>!F.ms[i]);if(nx)lines.push(`あと${nx[0]-fc}セットで ★${nx[1]}もらえるよ`);
   }else lines.push(`${D.cfg.pass}%以上正解でこのセットはクリアになるよ。`);
   return lines;
@@ -1009,7 +1009,7 @@ function parent(pid){
       <div class="prow"><span></span><span class="note" style="margin:0">勉強でもらえる★</span><span></span></div>
       <div class="prow"><span>10問</span><input type="number" min="0" max="20" id="s_daily" value="${c.st.daily}" inputmode="numeric"><span class="note" style="margin:0">今日の10問クリア</span></div>
       <div class="prow"><span>ボーナス</span><input type="number" min="0" max="20" id="s_bonus" value="${c.st.bonus}" inputmode="numeric"><span class="note" style="margin:0">セットで<input type="number" id="bm" min="1" max="10" value="${c.bonusMin}" style="width:3.4em;display:inline-block">問以上（1日1回）</span></div>
-      ${[0,1,2,3,4].map(i=>`<div class="prow"><span>自由${i+1}</span><input type="number" min="0" max="20" id="ms_s${i}" value="${(c.ms[i]||[0,0])[1]}" inputmode="numeric"><span class="note" style="margin:0">今日<input type="number" id="ms_n${i}" min="0" max="30" value="${(c.ms[i]||[0,0])[0]}" style="width:3.4em;display:inline-block">セットクリアで（0でなし）</span></div>`).join("")}
+      ${[0,1,2,3,4].map(i=>`<div class="prow"><span>れんしゅう${i+1}</span><input type="number" min="0" max="20" id="ms_s${i}" value="${(c.ms[i]||[0,0])[1]}" inputmode="numeric"><span class="note" style="margin:0">今日<input type="number" id="ms_n${i}" min="0" max="30" value="${(c.ms[i]||[0,0])[0]}" style="width:3.4em;display:inline-block">セットクリアで（0でなし）</span></div>`).join("")}
       <div class="prow"><span>おこづかい</span><input type="number" min="0" max="100" step="0.1" id="yen" value="${c.yen||0}" inputmode="decimal"><span class="note" style="margin:0">円＝時間券1分（0でおこづかいなし）</span></div>
       <div class="prow"><span>1日の上限</span><input type="number" min="0" max="1440" id="dmx" value="${c.dayMax||0}" inputmode="numeric"><span class="note" style="margin:0">分まで券を使える（0で上限なし）</span></div>
       <div class="prow"><span>持ちこし</span><input type="number" min="0" max="1440" id="cry" value="${c.carry>=0&&c.carry<99999?c.carry:""}" inputmode="numeric"><span class="note" style="margin:0">分までつぎの日に持ちこせる（空らんで上限なし）</span></div>
