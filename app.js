@@ -111,14 +111,21 @@ const DEF_TASKS=()=>[
   {id:"t2",name:"お手伝い",stars:1,late:1,freq:"any",mode:"none",days:ALLDAYS.slice()},
   {id:"t3",name:"習い事",stars:1,late:1,freq:"any",mode:"none",days:ALLDAYS.slice()},
   {id:"t4",name:"ねる",stars:2,late:1,freq:"daily",mode:"at",by:"21:00",days:ALLDAYS.slice()}];
-const newKid=()=>({pet:{on:false,type:"",name:"",exp:0,food:0,hearts:5,lastAct:"",acc:{},seenLv:0,decayFor:"",decayN:0},run:{},skip:{},stars:0,lose:0,prizes:[],acts:[],tasks:DEF_TASKS(),weak:[],best:{},seen:{},days:{},free:{},bonusLog:{},
+const newKid=()=>({pet:{on:false,type:"",name:"",exp:0,food:0,hearts:5,lastAct:"",acc:{},seenLv:0,decayFor:"",decayN:0},run:{},skip:{},stars:0,lose:0,prizes:[],acts:[],tasks:DEF_TASKS(),weak:[],best:{},seen:{},days:{},mdays:{},free:{},bonusLog:{},
   opt:{mode:"pick",furi:true,shuf:true},
-  cfg:{ver:2,start:"16:00",cost:5,p:[10,20,40],m:[30,15,5],shop:[[3,5],[8,15],[15,30]],st:{daily:2,bonus:1},ms:[[2,1],[4,1]],yen:1,pass:70,bonusMin:9,writeOK:false}});
+  cfg:{ver:3,start:"16:00",cost:3,p:[10,20,40],m:[30,15,5],shop:[[2,5],[5,15],[9,30]],st:{daily:3,bonus:2},ms:[[2,2],[4,2]],yen:1,pass:70,bonusMin:9,writeOK:false}});
 function fixKid(d){d=d||{};const n=newKid();
   /* 最初の甘めの設定のままなら、きびしめの設定に入れかえる */
   if(d.cfg&&!d.cfg.ver){const c=d.cfg,same=JSON.stringify([c.cost,c.shop,c.st])===JSON.stringify([3,[[2,5],[5,15],[9,30]],{daily:3,bonus:2,half:2,all:2}]);
     if(same){c.cost=5;c.shop=[[3,5],[8,15],[15,30]];c.st={daily:2,bonus:1,half:1,all:1}}c.ver=2;
     if(d.tasks&&JSON.stringify(d.tasks.map(t=>[t.id,t.stars]))===JSON.stringify([["t1",2],["t2",1],["t3",2],["t4",1]])){d.tasks=DEF_TASKS()}}
+  /* きびしめの設定のままなら、もとのレートにもどす（ver3） */
+  if(d.cfg&&d.cfg.ver===2){const c=d.cfg;
+    if(c.cost===5)c.cost=3;
+    if(JSON.stringify(c.shop)===JSON.stringify([[3,5],[8,15],[15,30]]))c.shop=[[2,5],[5,15],[9,30]];
+    if(c.st&&c.st.daily===2&&c.st.bonus===1){c.st.daily=3;c.st.bonus=2}
+    if(JSON.stringify(c.ms)===JSON.stringify([[2,1],[4,1]]))c.ms=[[2,2],[4,2]];
+    c.ver=3}
   for(const k in n)if(d[k]==null)d[k]=n[k];
   d.cfg=Object.assign(n.cfg,d.cfg);d.cfg.st=Object.assign(newKid().cfg.st,d.cfg.st);d.opt=Object.assign(newKid().opt,d.opt);
   d.tasks.forEach(t=>{if(!t.mode)t.mode=t.by?"at":"none";if(t.late==null)t.late=1;if(!Array.isArray(t.days))t.days=ALLDAYS.slice();if(t.dur==null)t.dur=20});
@@ -209,10 +216,11 @@ function editProfile(p,back){
 }
 
 /* ---------- ホーム ---------- */
-const myTests=()=>TESTS.filter(t=>t.grade===P.grade);
+const ALLG=()=>P&&P.grade===99;
+const myTests=()=>TESTS.filter(t=>ALLG()||t.grade===P.grade);
 const myActive=()=>myTests().filter(active);
 const MU=(window.MATH&&window.MATH.units)||[];
-const myMath=()=>MU.filter(u=>u.grade===P.grade&&(A().status["m:"+u.id]||"on")==="on");
+const myMath=()=>MU.filter(u=>(ALLG()||u.grade===P.grade)&&(A().status["m:"+u.id]||"on")==="on");
 const weak=()=>new Set(D.weak);
 function todayFree(){if(!D.free||D.free.date!==dkey())D.free={date:dkey(),pass:{},rewards:{},bonus:false};return D.free}
 function freeCount(){const F=todayFree(),keys=new Set([...myTests().flatMap(t=>t.units.map(u=>u.key)),...myMath().map(u=>"m:"+u.id)]);return Object.keys(F.pass).filter(k=>keys.has(k)).length}
@@ -300,7 +308,7 @@ function home(){
   const wait=D.acts.filter(x=>x.st==="wait");
   const cal=[];for(let i=6;i>=0;i--){const d=new Date();d.setDate(d.getDate()-i);const k=dkey(d),x=D.days[k];
     const st=D.acts.filter(a=>a.st==="ok"&&dkey(new Date(a.at))===k).length;
-    cal.push(`<div class="${x&&x.done?(x.perfect?"pf":"ok"):""}${i===0?" now":""}">${d.getMonth()+1}/${d.getDate()}<b>${x&&x.done?(x.perfect?"★":"○"):"・"}</b>${st?`<span style="font-size:11px">やること${st}</span>`:""}</div>`)}
+    cal.push(`<div class="${x&&x.done?(x.perfect?"pf":"ok"):""}${i===0?" now":""}">${d.getMonth()+1}/${d.getDate()}<b>${x&&x.done?(x.perfect?"★":"○"):"・"}</b>${(D.mdays||{})[k]&&D.mdays[k].done?`<span style="font-size:11px">算数${D.mdays[k].perfect?"★":"○"}</span>`:""}${st?`<span style="font-size:11px">やること${st}</span>`:""}</div>`)}
   app.innerHTML=`
   <div class="starbox">
     <div><div class="lbl" style="font-weight:700;color:var(--soft)">あつめた★</div><div class="n"><i></i>${D.stars}<small>こ</small></div></div>
@@ -317,7 +325,7 @@ function home(){
   ${myTests().length||myMath().length?`<h2>勉強</h2>
   <div class="study">
     ${myTests().length?`<section class="today${done?" done":""}">
-      <div class="tt"><b>今日の10問</b><span class="st">${done?`クリア！ ${t.res.filter(Boolean).length}/${t.ids.length}問正解`:prog?`${prog}/${t.ids.length}問まで進んでいるよ`:myActive().length?`クリアで★${D.cfg.st.daily}`:""}</span></div>
+      <div class="tt"><b>今日の漢字10問</b><span class="st">${done?`クリア！ ${t.res.filter(Boolean).length}/${t.ids.length}問正解`:prog?`${prog}/${t.ids.length}問まで進んでいるよ`:myActive().length?`クリアで★${D.cfg.st.daily}`:""}</span></div>
       ${done?`<span class="st">また明日ね</span>`:myActive().length?`<button class="btn main" id="daily" style="min-height:52px;font-size:19px">${prog?"つづきから":"はじめる"}</button>`:`<span class="st">いまのテストがありません</span>`}
     </section>
     <section class="today" style="border-color:var(--line);background:var(--paper)">
@@ -325,6 +333,10 @@ function home(){
       <span class="st">セットで${D.cfg.bonusMin}問以上正解なら★${D.cfg.st.bonus}（1日1回）</span>
       <button class="btn" id="free" style="min-height:52px;font-size:19px">えらぶ</button>
     </section>`:""}
+    ${myMath().length?(()=>{const m=(D.mdays||{})[dkey()],md=m&&m.done,mp=m&&!m.done&&m.res.length?m.res.length:0;return `<section class="today${md?" done":""}">
+      <div class="tt"><b>今日の算数10問</b><span class="st">${md?`クリア！ ${m.res.filter(Boolean).length}/10問正解`:mp?`${mp}/10問まで進んでいるよ`:`クリアで★${D.cfg.st.daily}`}</span></div>
+      ${md?`<span class="st">また明日ね</span>`:`<button class="btn main" id="mdaily" style="min-height:52px;font-size:19px">${mp?"つづきから":"はじめる"}</button>`}
+    </section>`})():""}
     ${myMath().length?`<section class="today" style="border-color:var(--line);background:var(--paper)">
       <div class="tt"><b>算数れんしゅう</b></div>
       <span class="st">数字が毎回かわるよ。ヒントもあるよ</span>
@@ -337,7 +349,7 @@ function home(){
   if(D.pet&&D.pet.on&&petDaily())save();
   if($("pet"))$("pet").onclick=pet;
   if(D.pet&&D.pet.on)setTimeout(petLevelUp,300);
-  if($("free"))$("free").onclick=study;if($("math"))$("math").onclick=mathMenu;$("gacha").onclick=gacha;$("shop").onclick=shop;$("mine").onclick=mine;
+  if($("free"))$("free").onclick=study;if($("math"))$("math").onclick=mathMenu;if($("mdaily"))$("mdaily").onclick=()=>mathStart("daily");$("gacha").onclick=gacha;$("shop").onclick=shop;$("mine").onclick=mine;
   $("parent").onclick=()=>askPin(()=>parent(P.id),"おうちの人のページ");
   app.querySelectorAll("[data-tk]").forEach(b=>b.onclick=()=>taskDone(D.tasks.find(x=>x.id===b.dataset.tk),b.dataset.end===""?null:+b.dataset.end));
   app.querySelectorAll("[data-sk]").forEach(b=>b.onclick=()=>setSkip(b.dataset.sk,true));
@@ -523,7 +535,7 @@ function draw(){
   <div class="acts">${acts}</div>
   ${tray}`;
   const $=id=>app.querySelector("#"+id);
-  $("back").onclick=home;
+  $("back").onclick=S.key==="daily"?home:study;
   app.querySelectorAll("[data-t]").forEach(b=>b.onclick=()=>{let k=S.fill.indexOf(null);if(k<0){if(q.ans.length===1)k=0;else return}S.fill[k]=+b.dataset.t;draw()});
   if(M==="pick"&&!S.done)app.querySelectorAll("[data-b]").forEach(b=>b.onclick=()=>{const k=+b.dataset.b;if(S.fill[k]!=null){S.fill[k]=null;draw()}});
   app.querySelectorAll("[data-pt]").forEach(b=>b.onclick=()=>{const t=S.ptiles[+b.dataset.pt];
@@ -616,10 +628,11 @@ function result(){
     ${D.stars>=D.cfg.cost?`<button class="btn y" id="gacha">ガチャをひく（★${D.cfg.cost}）</button>`:""}
     ${wrong.length?`<button class="btn main" id="retry">まちがえた ${wrong.length}問をもう一度</button>`:""}
     ${!["retry","weak","daily"].includes(S.key)?`<button class="btn" id="again">同じ問題をもう一度</button>`:""}
+    ${S.key!=="daily"?`<button class="btn" id="list">れんしゅう問題の一覧へ</button>`:""}
     <button class="btn" id="home">はじめの画面へ</button>
   </div>`;
   const key=S.key;
-  $("back").onclick=home;$("home").onclick=home;
+  $("back").onclick=key==="daily"?home:study;$("home").onclick=home;if($("list"))$("list").onclick=study;
   if($("gacha"))$("gacha").onclick=gacha;
   if($("retry"))$("retry").onclick=()=>start("retry",sh(wrong));
   if($("again"))$("again").onclick=()=>start(key);
@@ -642,8 +655,21 @@ function mathMenu(){
   app.querySelectorAll("[data-m]").forEach(b=>b.onclick=()=>mathStart(b.dataset.m));
   window.scrollTo(0,0);
 }
+/* 今日の算数10問：にがての単元を多めに、1単元2問まで */
+function mathDay(){
+  const k=dkey();D.mdays=D.mdays||{};
+  for(const x in D.mdays)if(x!==k&&D.mdays[x].items)D.mdays[x]={done:D.mdays[x].done,perfect:D.mdays[x].perfect};
+  if(!D.mdays[k]){const us=myMath();if(!us.length)return null;
+    const bag=us.flatMap(u=>{const b=D.best["m:"+u.id];const w=1+(HOT.has(u.id)?1:0)+(b!=null&&b<7?1:0);return Array(w).fill(u)});
+    const cnt={},items=[];
+    for(const u of sh(bag.concat(sh(bag)))){if(items.length>=10)break;if((cnt[u.id]||0)>=2)continue;cnt[u.id]=(cnt[u.id]||0)+1;const g=u.gen();g.un=u.name;g.uid=u.id;items.push(g)}
+    D.mdays[k]={items:sh(items),res:[],done:false,perfect:false};save()}
+  return D.mdays[k];
+}
 function mathStart(id,items){
-  const u=MU.find(x=>x.id===id);if(!u)return mathMenu();
+  if(id==="daily"&&!items){const t=mathDay();if(!t)return home();MS={u:{id:"daily",name:"今日の算数10問"},items:t.items,i:Math.min(t.res.length,t.items.length),res:t.res.slice(),daily:true};
+    view="math";document.body.classList.add("quiz");window.scrollTo(0,0);if(MS.i>=MS.items.length)return mResult();return mAsk()}
+  const u=id==="daily"?{id:"daily",name:"今日の算数10問"}:MU.find(x=>x.id===id);if(!u)return mathMenu();
   if(!items){items=[];const seen=new Set();for(let g=0;items.length<10&&g<200;g++){const x=u.gen();if(seen.has(x.q)&&g<150)continue;seen.add(x.q);items.push(x)}}
   MS={u,items,i:0,res:[],retry:!!arguments[1]};view="math";document.body.classList.add("quiz");window.scrollTo(0,0);mAsk();
 }
@@ -668,7 +694,7 @@ function mDraw(){
   app.innerHTML=`
   <div class="top"><button class="back" id="back">← もどる</button>${dots}</div>
   <div class="card mcard">
-    <span class="qno">${MS.i+1}</span><span class="qset">${esc(MS.u.name)}</span>
+    <span class="qno">${MS.i+1}</span><span class="qset">${esc(MS.u.name)}${q.un&&MS.u.id==="daily"?" ・ "+esc(q.un):""}</span>
     <div class="mq">${q.q}</div>${q.fig||""}
     ${ans}
     ${hints.length?`<ol class="mh">${hints.map(h=>`<li>${h}</li>`).join("")}</ol>`:""}
@@ -678,7 +704,7 @@ function mDraw(){
     `${MS.hn<q.hints.length-1?`<button class="btn" id="hint">ヒント（あと${q.hints.length-1-MS.hn}）</button>`:""}${a.t==="ch"?"":`<button class="btn main" id="chk">こたえあわせ</button>`}`}</div>
   ${pad}`;
   const $$=id=>app.querySelector("#"+id);
-  $$("back").onclick=mathMenu;
+  $$("back").onclick=MS.daily?home:mathMenu;
   if($$("next"))$$("next").onclick=()=>{if(MS.i<MS.items.length-1){MS.i++;mAsk()}else mResult()};
   if($$("hint"))$$("hint").onclick=()=>{MS.hn++;mDraw()};
   if($$("chk"))$$("chk").onclick=mCheck;
@@ -708,13 +734,16 @@ function mCheck(){
   else{MS.tries++;
     if(MS.tries>=2){MS.done=true;MS.ok=false}
     else{MS.msg=`ちがうみたい。もう1回やってみよう！${MS.hn<q.hints.length-1?"「ヒント」も見てみよう。":""}`;MS.inp={w:"",n:"",d:""};MS.foc="w";MS.sel=new Set();if(a.t==="ch")MS.inp.w=""}}
-  if(MS.done){MS.res.push(MS.ok);D.seen["m:"+MS.u.id]=(D.seen["m:"+MS.u.id]||0)+1;save()}
+  if(MS.done){MS.res.push(MS.ok);const sid="m:"+(q.uid||MS.u.id);D.seen[sid]=(D.seen[sid]||0)+1;if(MS.daily){const t=D.mdays[dkey()];if(t)t.res=MS.res.slice()}save()}
   mDraw();
 }
 function mResult(){
   view="result";document.body.classList.remove("quiz");
   const n=MS.res.filter(Boolean).length,t=MS.items.length,key="m:"+MS.u.id,logs=[];let gift="";
-  if(!MS.retry){D.best[key]=Math.max(D.best[key]??0,n);const lines=freeReward(key,n,t,logs);if(lines.length)gift=`<div class="gift pop">${lines.join("<br>")}</div>`}
+  if(MS.daily){const day=D.mdays[dkey()];
+    if(day&&!day.done){day.done=true;day.perfect=n===t;logs.push(addStars(D.cfg.st.daily,"勉強",`今日の算数10問クリア（${n}/${t}）`));
+      gift=`<div class="gift pop">今日の算数10問クリア！ ★${D.cfg.st.daily}ゲット！<small>また明日やろうね。</small></div>`}}
+  else if(!MS.retry){D.best[key]=Math.max(D.best[key]??0,n);const lines=freeReward(key,n,t,logs);if(lines.length)gift=`<div class="gift pop">${lines.join("<br>")}</div>`}
   if(logs.length)commit([myKey()],logs);else save();
   const wrong=MS.items.filter((_,k)=>!MS.res[k]),id=MS.u.id;
   app.innerHTML=`
@@ -726,13 +755,14 @@ function mResult(){
   <div class="acts">
     ${D.stars>=D.cfg.cost?`<button class="btn y" id="gacha">ガチャをひく（★${D.cfg.cost}）</button>`:""}
     ${wrong.length?`<button class="btn main" id="retry">まちがえた ${wrong.length}問をもう一度</button>`:""}
-    <button class="btn" id="again">数字をかえてもう一度</button>
-    <button class="btn" id="mm">算数のメニューへ</button>
+    ${MS.daily||MS.u.id==="daily"?"":`<button class="btn" id="again">数字をかえてもう一度</button>`}
+    <button class="btn" id="mm">算数のれんしゅう一覧へ</button>
+    <button class="btn" id="hm">はじめの画面へ</button>
   </div>`;
-  $("back").onclick=mathMenu;$("mm").onclick=mathMenu;
+  $("back").onclick=MS.daily?home:mathMenu;$("mm").onclick=mathMenu;$("hm").onclick=home;
   if($("gacha"))$("gacha").onclick=gacha;
   if($("retry"))$("retry").onclick=()=>mathStart(id,wrong.map(q=>Object.assign({},q)));
-  $("again").onclick=()=>mathStart(id);
+  if($("again"))$("again").onclick=()=>mathStart(id);
   window.scrollTo(0,0);
 }
 
